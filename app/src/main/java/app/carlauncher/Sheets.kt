@@ -4,11 +4,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -20,9 +18,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Full-screen page over Home. Opaque: at a glance, two overlapping layers are unreadable. */
 @Composable
@@ -65,13 +60,13 @@ class SettingsActions(
     val allowLocation: () -> Unit,
     val allowMusic: () -> Unit,
     val setHome: (Boolean) -> Unit,
+    val openItself: () -> Unit,
     val unitSettings: () -> Unit,
-    val carBus: () -> Unit,
     val close: () -> Unit,
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute: Boolean, location: Boolean, music: Boolean, isHome: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute: Boolean, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
             Line(R.string.accent) {
@@ -100,42 +95,11 @@ fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute:
             Line(R.string.perm_gps) { Permission(location, accent, act.allowLocation) }
             Line(R.string.perm_music) { Permission(music, accent, act.allowMusic) }
             Line(R.string.home_screen) { Pill(stringResource(if (isHome) R.string.stop_home else R.string.use_as_home)) { act.setHome(!isHome) } }
+            if (isHome) Line(R.string.auto_home) { Permission(opensItself, accent, act.openItself) }
             Line(R.string.unit_settings) { Pill(stringResource(R.string.unit_settings), onClick = act.unitSettings) }
-            Line(R.string.canbus) { Pill(stringResource(R.string.view_values), onClick = act.carBus) }
             Txt(stringResource(R.string.credits) + " · v" + BuildConfig.VERSION_NAME, 24, Dim, Modifier.padding(vertical = 20.dp))
         }
     }
-
-/** Car values as they change. The buttons on top note in the file what the user is doing, so values can be matched to it later. */
-@Composable
-fun BusSheet(bus: CarBus, onMessage: (Int, String?) -> Unit, onClose: () -> Unit) {
-    DisposableEffect(Unit) { bus.start(); onDispose { bus.stop() } }
-    Sheet(stringResource(R.string.canbus), onClose, {
-        Pill(stringResource(R.string.export)) { bus.export { if (it != null) onMessage(R.string.exported, it) else onMessage(R.string.export_failed, null) } }
-    }) {
-        Row(Modifier.padding(bottom = 24.dp), Arrangement.spacedBy(16.dp)) {
-            listOf(R.string.bus_door, R.string.bus_air, R.string.bus_lights, R.string.bus_gear, R.string.bus_wheel).forEach { r ->
-                val name = stringResource(r)
-                Pill(name) { bus.mark(name); onMessage(R.string.bus_marked, name) }
-            }
-        }
-        val apps = bus.apps
-        Txt(if (apps == null) stringResource(R.string.bus_search) else apps.joinToString(" · ").ifEmpty { "–" }, 26, Dim, Modifier.padding(bottom = 16.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(bus.rows, key = { "${it.group}/${it.name}" }) { r ->
-                Row(Modifier.fillMaxWidth().height(104.dp).card(28).padding(horizontal = 32.dp), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
-                    Txt(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(r.at)), 28, Dim, Modifier.width(130.dp))
-                    Column(Modifier.weight(1f)) {
-                        Txt(r.name.ifEmpty { r.group.substringAfterLast('.') }, 32)
-                        Txt(r.group, 22, Dim)
-                    }
-                    Txt(if (r.before == null) r.value else "${r.before} → ${r.value}", 34, bold = true, modifier = Modifier.weight(1f))
-                    Txt("${r.count}", 28, Dim)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun Line(label: Int, content: @Composable RowScope.() -> Unit) =

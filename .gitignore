@@ -16,6 +16,12 @@ local.properties
 *.keystore
 keystore.properties
 
+# Files brought back from the car: personal, or the maker's property
+trip-*.csv
+canbus-*.txt
+car-apps-*.zip
+from_car/
+
 # OS / Synology Drive
 Thumbs.db
 desktop.ini

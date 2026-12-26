@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
+import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,10 +68,10 @@ fun tripCsv(points: List<Point>, zone: TimeZone): String {
 }
 
 /** Writes a file into Download/CarLauncher, where any file manager finds it, and returns that place. */
-fun Context.saveToDownloads(name: String, type: String, bytes: ByteArray): String {
+fun Context.saveToDownloads(name: String, type: String, write: (OutputStream) -> Unit): String {
     if (Build.VERSION.SDK_INT < 29) {
         val file = File(getExternalFilesDir(null), name)
-        file.writeBytes(bytes)
+        file.outputStream().use(write)
         return file.path
     }
     val folder = Environment.DIRECTORY_DOWNLOADS + "/CarLauncher"
@@ -79,7 +80,12 @@ fun Context.saveToDownloads(name: String, type: String, bytes: ByteArray): Strin
         put(MediaStore.Downloads.MIME_TYPE, type)
         put(MediaStore.Downloads.RELATIVE_PATH, folder)
     }) ?: error("no storage")
-    contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+    try {
+        contentResolver.openOutputStream(uri)!!.use(write)
+    } catch (e: Exception) {
+        contentResolver.delete(uri, null, null) // half a file looks like a good one
+        throw e
+    }
     return "$folder/$name"
 }
 
@@ -172,7 +178,7 @@ class TripLog private constructor(private val context: Context) {
     /** Writes the trip where a file manager finds it, and returns that place. */
     fun export(trip: Trip): String {
         val name = "trip-" + SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date(trip.start)) + ".csv"
-        return context.saveToDownloads(name, "text/csv", tripCsv(points(trip.id), TimeZone.getDefault()).toByteArray())
+        return context.saveToDownloads(name, "text/csv") { it.write(tripCsv(points(trip.id), TimeZone.getDefault()).toByteArray()) }
     }
 
     private fun show(t: Trip?) {

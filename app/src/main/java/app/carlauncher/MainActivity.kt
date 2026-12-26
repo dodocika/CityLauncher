@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -35,6 +36,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -47,7 +49,6 @@ internal sealed interface Page {
     data class Pick(val slot: Slot) : Page
     data object Trips : Page
     data class OneTrip(val trip: Trip) : Page
-    data object Bus : Page
 }
 
 /** What must outlive the screen, which Android rebuilds when the language changes. */
@@ -58,7 +59,6 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val status = Status(app)
     val air = Air()
     val trips = TripLog.get(app)
-    val bus = CarBus(app)
     var page by mutableStateOf<Page>(Page.Home)
     var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
 }
@@ -72,7 +72,10 @@ class MainActivity : ComponentActivity() {
         get() = model.page
         set(value) { model.page = value }
     private var isHome by mutableStateOf(false)
+    private var opensItself by mutableStateOf(false)
     private val homeAlias by lazy { ComponentName(this, "app.carlauncher.HomeAlias") }
+
+    private companion object { var latest: WeakReference<MainActivity>? = null }
 
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { drive.start(); recordTrips() }
 
@@ -82,6 +85,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Home and CarStart start us in tasks of a different kind; two of us would do everything twice
+        latest?.get()?.let { if (it.taskId != taskId) it.finishAndRemoveTask() }
+        latest = WeakReference(this)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent { Root() }
         if (!prefs.askedLocation) {
@@ -100,9 +106,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         recordTrips()
-        // ask Android, not our own switch: the user may have backed out of the system's home picker
-        val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
-        isHome = home?.activityInfo?.packageName == packageName
+        CarStart.front(this, true)
+        isHome = isOurHome()
+        opensItself = Settings.canDrawOverlays(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        CarStart.front(this, false)
+    }
+
+    // not onUserInteraction: Android also calls that when another screen covers ours
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        CarStart.touched()
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onStop() {
@@ -166,7 +183,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(loaded) { if (loaded != null) pending?.let { pending = null; openSlot(it) } }
-        BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page == Page.Bus) page = Page.Settings else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
+        BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
 
         val accent = prefs.accent
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
@@ -190,14 +207,14 @@ class MainActivity : ComponentActivity() {
                         Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
                         is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
                         Page.Settings -> SettingsSheet(
-                            accent, prefs.language, prefs.hideBar, prefs.keepRoute, drive.ready, media.hasAccess, isHome,
+                            accent, prefs.language, prefs.hideBar, prefs.keepRoute, drive.ready, media.hasAccess, isHome, opensItself,
                             SettingsActions(
                                 setAccent = prefs::chooseAccent, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
-                                unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, carBus = { page = Page.Bus }, close = ::goHome,
+                                openItself = { tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS)) },
+                                unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
                             ),
                         )
-                        Page.Bus -> BusSheet(model.bus, ::message) { page = Page.Settings }
                         Page.Trips -> TripList(model.trips, { page = Page.OneTrip(it) }, ::goHome)
                         is Page.OneTrip -> TripDetail(model.trips, p.trip, ::message) { page = Page.Trips }
                         else -> {}
