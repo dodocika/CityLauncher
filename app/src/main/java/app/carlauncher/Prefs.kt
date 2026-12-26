@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.core.content.edit
+import java.util.Locale
 
 data class Accent(val color: Color) {
     /** Text and icons drawn on top of the accent. */
@@ -20,7 +21,11 @@ val PRESETS = listOf(
     "Mono" to Accent(Color(0xFFD6D9E0)),
 )
 
-/** Everything the launcher remembers. */
+/** The head unit is often left in English, so the app has its own language switch. */
+fun Context.inAppLanguage(): Context =
+    createConfigurationContext(resources.configuration.apply { setLocale(Locale.forLanguageTag(Prefs(this@inAppLanguage).language)) })
+
+/** Everything the launcher remembers, except trips. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
 
@@ -40,6 +45,15 @@ class Prefs(context: Context) {
     fun chooseHideBar(hide: Boolean) {
         hideBar = hide
         sp.edit { putBoolean("hide_bar", hide) }
+    }
+
+    /** Off: trips are still counted, but the route and speeds are not kept. */
+    var keepRoute by mutableStateOf(sp.getBoolean("keep_route", true))
+        private set
+
+    fun chooseKeepRoute(keep: Boolean) {
+        keepRoute = keep
+        sp.edit { putBoolean("keep_route", keep) }
     }
 
     var language: String

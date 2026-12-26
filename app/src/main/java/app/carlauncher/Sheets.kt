@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 
 /** Full-screen page over Home. Opaque: at a glance, two overlapping layers are unreadable. */
 @Composable
-private fun Sheet(title: String, onClose: () -> Unit, extra: @Composable RowScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) =
+fun Sheet(title: String, onClose: () -> Unit, extra: @Composable RowScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) =
     Column(Modifier.fillMaxSize().background(Night).pointerInput(Unit) { detectTapGestures { } }.padding(horizontal = 64.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 32.dp), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
             Txt(title, 54, bold = true, modifier = Modifier.weight(1f))
@@ -56,6 +56,7 @@ class SettingsActions(
     val setAccent: (Accent) -> Unit,
     val setLanguage: (String) -> Unit,
     val setHideBar: (Boolean) -> Unit,
+    val setKeepRoute: (Boolean) -> Unit,
     val allowLocation: () -> Unit,
     val allowMusic: () -> Unit,
     val setHome: (Boolean) -> Unit,
@@ -64,7 +65,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, location: Boolean, music: Boolean, isHome: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute: Boolean, location: Boolean, music: Boolean, isHome: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
             Line(R.string.accent) {
@@ -86,6 +87,9 @@ fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, location: 
             }
             Line(R.string.top_bar) {
                 listOf(true to R.string.hide, false to R.string.show).forEach { (hide, name) -> Choice(stringResource(name), hide == hideBar, accent) { act.setHideBar(hide) } }
+            }
+            Line(R.string.keep_route) {
+                listOf(true to R.string.keep, false to R.string.dont_keep).forEach { (keep, name) -> Choice(stringResource(name), keep == keepRoute, accent) { act.setKeepRoute(keep) } }
             }
             Line(R.string.perm_gps) { Permission(location, accent, act.allowLocation) }
             Line(R.string.perm_music) { Permission(music, accent, act.allowMusic) }

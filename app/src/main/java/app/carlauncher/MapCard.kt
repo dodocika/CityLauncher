@@ -25,15 +25,11 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
-/** A picture of where the car is. Touches go to the card, which opens the real navigation app. */
+/** A map in our own style that follows the screen's lifecycle. [ready] runs once, when layers can be added. */
 @Composable
-fun LiveMap(location: Location?, accent: Accent, modifier: Modifier = Modifier) {
+fun rememberMapView(gestures: Boolean, onDrawn: () -> Unit = {}, ready: (MapLibreMap, Style) -> Unit): MapView {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var map by remember { mutableStateOf<MapLibreMap?>(null) }
-    var drawn by remember { mutableStateOf(false) }
-    var late by remember { mutableStateOf(false) }
-
     val view = remember {
         MapLibre.getInstance(context)
         val options = MapLibreMapOptions.createFromAttributes(context)
@@ -43,12 +39,11 @@ fun LiveMap(location: Location?, accent: Accent, modifier: Modifier = Modifier) 
             .camera(CameraPosition.Builder().target(LatLng(13.5, 101.0)).zoom(4.5).build())
         MapView(context, options).apply {
             onCreate(null)
-            addOnDidFinishRenderingMapListener { complete -> if (complete) drawn = true }
-            getMapAsync {
-                it.uiSettings.setAllGesturesEnabled(false)
+            addOnDidFinishRenderingMapListener { complete -> if (complete) onDrawn() }
+            getMapAsync { map ->
+                map.uiSettings.setAllGesturesEnabled(gestures)
                 // our own copy of the style: right colours from the first frame, and nothing to wait for on a slow hotspot
-                it.setStyle(Style.Builder().fromUri("asset://map.json"))
-                map = it
+                map.setStyle(Style.Builder().fromUri("asset://map.json")) { ready(map, it) }
             }
         }
     }
@@ -63,8 +58,24 @@ fun LiveMap(location: Location?, accent: Accent, modifier: Modifier = Modifier) 
             }
         }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); view.onDestroy() }
+        onDispose {
+            lifecycle.removeObserver(observer)
+            // closing a page destroys the view while the screen lives on, so walk it down first
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
+            view.onDestroy()
+        }
     }
+    return view
+}
+
+/** A picture of where the car is. Touches go to the card, which opens the real navigation app. */
+@Composable
+fun LiveMap(location: Location?, accent: Accent, modifier: Modifier = Modifier) {
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var drawn by remember { mutableStateOf(false) }
+    var late by remember { mutableStateOf(false) }
+    val view = rememberMapView(gestures = false, onDrawn = { drawn = true }) { m, _ -> map = m }
     LaunchedEffect(Unit) { delay(8_000); late = true }
     LaunchedEffect(location, map) {
         val m = map ?: return@LaunchedEffect

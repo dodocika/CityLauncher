@@ -14,8 +14,8 @@ android {
         minSdk = 28 // head units often report a newer Android than they run
         targetSdk = 33
         // raise both for every APK that goes to the car: Settings shows the number
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
         // x86_64 is only for the emulator, kept in so the tested APK is the shipped one
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -48,4 +48,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("org.maplibre.gl:android-sdk:12.3.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // the real parser: Android's is a stub in unit tests
 }

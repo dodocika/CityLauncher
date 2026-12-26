@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -26,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -33,8 +35,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import java.util.Locale
+import kotlinx.coroutines.withContext
 
 internal sealed interface Page {
     data object Home : Page
@@ -42,6 +45,8 @@ internal sealed interface Page {
     data object Settings : Page
     data object Dark : Page
     data class Pick(val slot: Slot) : Page
+    data object Trips : Page
+    data class OneTrip(val trip: Trip) : Page
 }
 
 /** What must outlive the screen, which Android rebuilds when the language changes. */
@@ -50,6 +55,8 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val drive = Drive(app)
     val media = Media(app)
     val status = Status(app)
+    val air = Air()
+    val trips = TripLog.get(app)
     var page by mutableStateOf<Page>(Page.Home)
     var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
 }
@@ -65,12 +72,10 @@ class MainActivity : ComponentActivity() {
     private var isHome by mutableStateOf(false)
     private val homeAlias by lazy { ComponentName(this, "app.carlauncher.HomeAlias") }
 
-    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { drive.start() }
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { drive.start(); recordTrips() }
 
-    /** The app has its own language switch because head units are often left in English. */
     override fun attachBaseContext(base: Context) {
-        val config = base.resources.configuration.apply { setLocale(Locale.forLanguageTag(Prefs(base).language)) }
-        super.attachBaseContext(base.createConfigurationContext(config))
+        super.attachBaseContext(base.inAppLanguage())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +97,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        recordTrips()
         // ask Android, not our own switch: the user may have backed out of the system's home picker
         val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
         isHome = home?.activityInfo?.packageName == packageName
@@ -102,6 +108,10 @@ class MainActivity : ComponentActivity() {
         drive.stop()
         media.stop()
         model.status.stop()
+    }
+
+    private fun recordTrips() {
+        if (drive.hasPermission) ContextCompat.startForegroundService(this, Intent(this, TripService::class.java))
     }
 
     /** Pressing Home while already here closes whatever is open. */
@@ -130,8 +140,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(drive.location != null) {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); delay(60_000) } }
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); model.air.refresh(drive.location); delay(60_000) } }
         }
+        LaunchedEffect(Unit) { withContext(Dispatchers.IO) { model.trips.load() } }
         LaunchedEffect(page == Page.Dark, prefs.hideBar) { showSystem(dark = page == Page.Dark, hideBar = prefs.hideBar) }
         // measured, not assumed: a head unit may refuse to hide its bar, and then the bar keeps its space and its clock
         val barShown = WindowInsets.safeDrawing.getTop(LocalDensity.current) > 0
@@ -153,7 +164,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(loaded) { if (loaded != null) pending?.let { pending = null; openSlot(it) } }
-        BackHandler { if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
+        BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
 
         val accent = prefs.accent
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
@@ -162,12 +173,13 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
                 Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color)) {
                     Home(
-                        accent, drive, media, model.status, barShown, slots, repicked,
+                        accent, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked,
                         HomeActions(
                             allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
                             openPlayer = { openPlayer(apps) { openSlot(SPOTIFY) } },
                             openSlot = openSlot, changeSlot = { page = Page.Pick(it) },
                             screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings },
+                            trips = { page = Page.Trips }, newTrip = { model.trips.finish(); message(R.string.trip_new) },
                         ),
                     )
                 }
@@ -176,13 +188,15 @@ class MainActivity : ComponentActivity() {
                         Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
                         is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
                         Page.Settings -> SettingsSheet(
-                            accent, prefs.language, prefs.hideBar, drive.ready, media.hasAccess, isHome,
+                            accent, prefs.language, prefs.hideBar, prefs.keepRoute, drive.ready, media.hasAccess, isHome,
                             SettingsActions(
-                                setAccent = prefs::chooseAccent, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar,
+                                setAccent = prefs::chooseAccent, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
                                 unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
                             ),
                         )
+                        Page.Trips -> TripList(model.trips, { page = Page.OneTrip(it) }, ::goHome)
+                        is Page.OneTrip -> TripDetail(model.trips, p.trip, ::message) { page = Page.Trips }
                         else -> {}
                     }
                 }
@@ -192,6 +206,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goHome() { page = Page.Home }
+
+    private fun message(text: Int, value: String? = null) = Toast.makeText(this, getString(text, value), Toast.LENGTH_LONG).show()
 
     /** Dark: an app cannot switch the panel off, so black at the lowest brightness. A hidden bar comes back with a swipe from the edge. */
     private fun showSystem(dark: Boolean, hideBar: Boolean) {

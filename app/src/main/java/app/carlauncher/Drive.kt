@@ -33,7 +33,7 @@ data class Weather(val celsius: Int, val textRes: Int) {
     }
 }
 
-/** Position, speed and weather. Nothing is stored. Weather gets a rounded position; the map (MapCard) loads the tiles around the car. */
+/** Position, speed and weather for the screen. Weather gets a rounded position; the map (MapCard) loads the tiles around the car. */
 class Drive(private val context: Context) {
     private val manager = context.getSystemService(LocationManager::class.java)
     private var weatherAt = 0L
@@ -97,11 +97,16 @@ fun speedKmh(metersPerSecond: Float, hasSpeed: Boolean, ageMs: Long): Int? = whe
 private fun fetchWeather(lat: Double, lon: Double): Weather {
     // one decimal is about 11 km: plenty for weather, too coarse to show where the car is
     val url = "https://api.open-meteo.com/v1/forecast?latitude=%.1f&longitude=%.1f&current=temperature_2m,weather_code,is_day".format(Locale.US, lat, lon)
+    return parseWeather(httpGet(url))
+}
+
+/** Blocking. Throws on any failure, including an error status. */
+fun httpGet(url: String): String {
     val c = URL(url).openConnection() as HttpURLConnection
     c.connectTimeout = 8_000
-    c.readTimeout = 8_000
+    c.readTimeout = 15_000
     try {
-        return parseWeather(c.inputStream.bufferedReader().readText())
+        return c.inputStream.bufferedReader().readText()
     } finally {
         c.disconnect()
     }

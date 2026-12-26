@@ -2,6 +2,7 @@ package app.carlauncher
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 class HomeActions(
     val allowLocation: () -> Unit,
@@ -36,6 +38,8 @@ class HomeActions(
     val screenOff: () -> Unit,
     val allApps: () -> Unit,
     val settings: () -> Unit,
+    val trips: () -> Unit,
+    val newTrip: () -> Unit,
 )
 
 /**
@@ -43,7 +47,7 @@ class HomeActions(
  * (speed, clock, 360 camera, radio, phone). The car is decoration and takes the middle.
  */
 @Composable
-fun Home(accent: Accent, drive: Drive, media: Media, status: Status, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions) {
+fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions) {
     val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.BottomStart).padding(start = 690.dp, bottom = 310.dp).width(860.dp).aspectRatio(1680f / 950f)) {
@@ -53,6 +57,10 @@ fun Home(accent: Accent, drive: Drive, media: Media, status: Status, barShown: B
         Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
             MapPanel(drive, accent, act.openMaps, Modifier.weight(1f))
             Music(media, accent, act)
+        }
+        Row(Modifier.padding(start = 692.dp, top = top), Arrangement.spacedBy(16.dp)) {
+            AirCard(air.nearest)
+            TripCard(trip, act)
         }
         Clock(drive.weather, status, barShown, Modifier.align(Alignment.TopEnd).padding(top = top, end = 64.dp))
         Speed(drive, act.allowLocation, Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 292.dp))
@@ -96,6 +104,42 @@ private fun Clock(weather: Weather?, status: Status, barShown: Boolean, modifier
             Txt("${weather.celsius}°", 42)
         }
     }
+}
+
+@Composable
+private fun InfoCard(icon: ImageVector, title: String, footer: String?, modifier: Modifier = Modifier, value: @Composable RowScope.() -> Unit) =
+    Column(Modifier.size(420.dp, 264.dp).card().then(modifier).padding(horizontal = 32.dp, vertical = 24.dp), Arrangement.SpaceBetween) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, null, 44, Dim); Txt(title, 32, Dim) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = value)
+        Txt(footer.orEmpty(), 30, Dim) // kept when empty, so nothing moves once the first reading arrives
+    }
+
+@Composable
+private fun Big(text: String) = BasicText(text, style = TextStyle(color = Ink, fontSize = 104.sp, lineHeight = 104.sp, fontFamily = Digits))
+
+@Composable
+private fun AirCard(nearest: Pair<Station, Double>?) {
+    if (nearest == null) return InfoCard(Icons.Air, stringResource(R.string.air), null) { Big("–") }
+    val (station, km) = nearest
+    val (level, color) = airLevel(station.pm25)
+    // a far-away station says little about the air here, so then the distance is part of the reading
+    val footer = if (km > 15) "${station.time} · ${km.toInt()} ${stringResource(R.string.km)}" else station.time
+    InfoCard(Icons.Air, stringResource(R.string.air), footer) {
+        Big("${station.pm25.roundToInt()}")
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.size(24.dp).background(color, CircleShape))
+        Txt(stringResource(level), 34, bold = true, modifier = Modifier.padding(start = 12.dp))
+    }
+}
+
+/** Tap for the history, hold to start counting anew. */
+@Composable
+private fun TripCard(trip: Trip?, act: HomeActions) {
+    val press = Modifier.tap(40, stringResource(R.string.history), act.newTrip, act.trips)
+    if (trip == null) return InfoCard(Icons.Route, stringResource(R.string.trip), null, press) { Big("0.0"); Txt(stringResource(R.string.km), 34, Dim, Modifier.padding(start = 14.dp)) }
+    val over = System.currentTimeMillis() - trip.end > TRIP_BREAK_MS
+    val footer = "${durationText(trip.end - trip.start)} · ${stringResource(R.string.trip_average, trip.averageKmh.roundToInt())}"
+    InfoCard(Icons.Route, stringResource(if (over) R.string.trip_last else R.string.trip), footer, press) { Big(kmText(trip.meters)); Txt(stringResource(R.string.km), 34, Dim, Modifier.padding(start = 14.dp)) }
 }
 
 @Composable
