@@ -1,12 +1,65 @@
 # CarLauncher
 
-หน้าโฮมสำหรับจอ Android ในรถ Honda HR-V RS ออกแบบสำหรับจอ 2000x1200
+หน้าโฮมสำหรับจอ Android ในรถ ออกแบบสำหรับ Honda HR-V e:HEV RS พวงมาลัยขวา และจอ 2000x1200
+
+*An Android home screen for a car head unit, in Thai and English.*
+
+![หน้าหลัก](design/app-0.7.png)
+
+ภาพจากจอจำลอง ความเร็ว ตำแหน่ง และเพลงเป็นข้อมูลทดสอบ
+
+- ความเร็วจาก GPS, แผนที่, เพลงที่เล่นอยู่, อากาศ และฝุ่น PM2.5
+- ประวัติทริป: เส้นทางและความเร็วทุกวินาที
+- เลือกสีธีมเอง และตั้งปุ่มลัดเป็นแอปอะไรก็ได้
+
+ใช้จริงบนจอ Alpha Coustic Q11 (Android 13) เครื่องเดียว แอปรองรับ Android 9 ขึ้นไป แต่ยังไม่เคยลองบนรุ่นอื่น โปรเจกต์นี้ไม่เกี่ยวข้องกับ Honda หรือเจ้าของแอปที่ปรากฏในภาพ
+
+## สร้าง APK
+
+ใน repo ไม่มีไฟล์ APK ต้องสร้างเองบน Windows ครั้งแรกให้เตรียมเครื่องมือก่อน
+
+1. สร้างโฟลเดอร์ `AndroidDev` ในโฟลเดอร์ผู้ใช้ของคุณ (`$HOME\AndroidDev`) ถ้าอยากใช้ที่อื่น ให้ตั้งตัวแปร `CARLAUNCHER_DEV` เป็นโฟลเดอร์นั้น แล้วเปลี่ยน path ในข้อ 4 ตาม
+2. แตก [Temurin JDK 17](https://adoptium.net/temurin/releases/?version=17) แบบ zip ให้ได้ `AndroidDev\jdk\bin\java.exe`
+3. แตก [Android command-line tools](https://developer.android.com/studio#command-line-tools-only) ให้ได้ `AndroidDev\sdk\cmdline-tools\latest\bin`
+4. ติดตั้งแพ็กเกจ Android (ระบบจะถามให้ยอมรับ license)
+
+   ```powershell
+   & "$HOME\AndroidDev\sdk\cmdline-tools\latest\bin\android.exe" --sdk="$HOME\AndroidDev\sdk" sdk install platform-tools emulator "platforms;android-36" "build-tools;36.0.0" "system-images;android-33;google_apis;x86_64"
+   ```
+
+จากนั้นโหลดโค้ดและสร้าง ส่วน Gradle จะโหลดเองในครั้งแรก
+
+```powershell
+git clone https://github.com/kiraro33/CarLauncher.git
+```
+
+```powershell
+cd CarLauncher
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+ได้ไฟล์ `dist\CarLauncher.apk`
+
+**สำรอง `AndroidDev\home\debug.keystore` ไว้** ไฟล์นี้ถูกสร้างตอน build ครั้งแรก เป็นกุญแจที่ใช้เซ็น APK ของคุณ ถ้าหาย จะอัปเดตทับแอปในรถไม่ได้ ต้องถอนแล้วลงใหม่ และประวัติทริปจะหาย อย่าใส่ไว้ใน repo
+
+## ลองบนคอม
+
+สร้าง APK ก่อน แล้วรัน
+
+```powershell
+powershell -ExecutionPolicy Bypass -File simulate.ps1
+```
+
+จะเปิดหน้าต่างจอจำลองและจำลองการขับรถ ใช้เมาส์แทนนิ้ว ปิดหน้าต่างเพื่อเลิก
 
 ## ติดตั้งในรถ
 
 จอดรถให้เรียบร้อยก่อน แล้วทำตามลำดับ
 
-1. ก๊อป `dist/CarLauncher.apk` ลง USB แล้วเสียบกับจอ
+1. ก๊อป `dist\CarLauncher.apk` ที่สร้างไว้ลง USB แล้วเสียบกับจอ
 2. เปิดแอปจัดการไฟล์ในจอ แตะไฟล์ APK ถ้าระบบถาม ให้อนุญาตติดตั้งจากแหล่งนี้
 3. เปิด CarLauncher จากหน้ารวมแอปเดิม แล้วอนุญาตตำแหน่งแบบ **Precise / While using the app**
 4. แตะการ์ดเพลง แล้วเปิดสิทธิ์ Notification access ให้ CarLauncher
@@ -53,36 +106,13 @@ CarLauncher ซ่อนแถบนี้เฉพาะตอนอยู่�
 
 แอปไม่อ่านเนื้อหาการแจ้งเตือน สิทธิ์ Notification access ใช้อ่านชื่อเพลงเท่านั้น
 
-## สร้าง APK ใหม่
+## แก้ไขเอง
 
-```powershell
-.\build.ps1
-```
+- **ส่ง APK รุ่นใหม่ลงรถ:** เพิ่ม `versionCode` และ `versionName` ใน `app/build.gradle.kts` ทุกครั้ง
+- **ภาพรถ:** แก้ `design/assets/car.svg` แล้วรัน `python design/export-car.py` (ใช้ Microsoft Edge)
+- **สีและตัวหนังสือบนแผนที่:** `app/src/main/assets/map.json`
+- **แผนงานและสิ่งที่ยังต้องพิสูจน์:** [PLAN.md](PLAN.md)
 
-ใช้เครื่องมือใน `%USERPROFILE%\AndroidDev` (นอก Synology Drive) ก่อนส่ง APK ลงรถทุกครั้ง ให้เพิ่ม `versionCode` และ `versionName` ใน `app/build.gradle.kts`
+## ข้อมูลจาก
 
-แก้ภาพรถที่ `design/assets/car.svg` แล้วรัน `python design/export-car.py` ส่วนสีและตัวหนังสือบนแผนที่อยู่ใน `app/src/main/assets/map.json`
-
-## ลองบนคอม
-
-```powershell
-.\simulate.ps1
-```
-
-เปิดหน้าต่างจอจำลองและจำลองการขับรถ ใช้เมาส์แทนนิ้ว ปิดหน้าต่างเพื่อเลิก
-
-## ย้ายไปคอมเครื่องอื่น
-
-**สำรองไฟล์ `AndroidDev\home\debug.keystore` ไว้ก่อน** เป็นกุญแจที่ใช้เซ็น APK ถ้าหาย จะอัปเดตทับแอปในรถไม่ได้ ต้องถอนแล้วลงใหม่ อย่าเก็บใน repo นี้
-
-1. แตก [Temurin JDK 17](https://adoptium.net/temurin/releases/?version=17) แบบ zip ไว้ที่ `AndroidDev\jdk`
-2. แตก [Android command-line tools](https://developer.android.com/studio#command-line-tools-only) ไว้ที่ `AndroidDev\sdk\cmdline-tools\latest`
-3. ติดตั้งแพ็กเกจ (ระบบจะถามให้ยอมรับ license)
-
-   ```powershell
-   & "$HOME\AndroidDev\sdk\cmdline-tools\latest\bin\android.exe" --sdk="$HOME\AndroidDev\sdk" sdk install platform-tools emulator "platforms;android-36" "build-tools;36.0.0" "system-images;android-33;google_apis;x86_64"
-   ```
-
-4. วาง `debug.keystore` ที่สำรองไว้กลับที่ `AndroidDev\home`
-
-Gradle โหลดเองตอน build ครั้งแรก และ `simulate.ps1` สร้างจอจำลองจาก `tools/car-avd.ini` ให้เอง
+แผนที่ © OpenStreetMap contributors, OpenMapTiles, OpenFreeMap · อากาศ Open-Meteo.com · ฝุ่น Air4Thai กรมควบคุมมลพิษ
