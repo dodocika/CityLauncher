@@ -47,6 +47,7 @@ internal sealed interface Page {
     data class Pick(val slot: Slot) : Page
     data object Trips : Page
     data class OneTrip(val trip: Trip) : Page
+    data object Bus : Page
 }
 
 /** What must outlive the screen, which Android rebuilds when the language changes. */
@@ -57,6 +58,7 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val status = Status(app)
     val air = Air()
     val trips = TripLog.get(app)
+    val bus = CarBus(app)
     var page by mutableStateOf<Page>(Page.Home)
     var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
 }
@@ -164,7 +166,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         LaunchedEffect(loaded) { if (loaded != null) pending?.let { pending = null; openSlot(it) } }
-        BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
+        BackHandler { if (page is Page.OneTrip) page = Page.Trips else if (page == Page.Bus) page = Page.Settings else if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
 
         val accent = prefs.accent
         BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
@@ -192,9 +194,10 @@ class MainActivity : ComponentActivity() {
                             SettingsActions(
                                 setAccent = prefs::chooseAccent, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
-                                unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
+                                unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, carBus = { page = Page.Bus }, close = ::goHome,
                             ),
                         )
+                        Page.Bus -> BusSheet(model.bus, ::message) { page = Page.Settings }
                         Page.Trips -> TripList(model.trips, { page = Page.OneTrip(it) }, ::goHome)
                         is Page.OneTrip -> TripDetail(model.trips, p.trip, ::message) { page = Page.Trips }
                         else -> {}

@@ -66,6 +66,23 @@ fun tripCsv(points: List<Point>, zone: TimeZone): String {
     }
 }
 
+/** Writes a file into Download/CarLauncher, where any file manager finds it, and returns that place. */
+fun Context.saveToDownloads(name: String, type: String, bytes: ByteArray): String {
+    if (Build.VERSION.SDK_INT < 29) {
+        val file = File(getExternalFilesDir(null), name)
+        file.writeBytes(bytes)
+        return file.path
+    }
+    val folder = Environment.DIRECTORY_DOWNLOADS + "/CarLauncher"
+    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, name)
+        put(MediaStore.Downloads.MIME_TYPE, type)
+        put(MediaStore.Downloads.RELATIVE_PATH, folder)
+    }) ?: error("no storage")
+    contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+    return "$folder/$name"
+}
+
 /** Records trips and answers for the history. Everything stays in a database on the head unit. */
 class TripLog private constructor(private val context: Context) {
     private val db = Db(context).apply { setWriteAheadLoggingEnabled(true) }
@@ -155,20 +172,7 @@ class TripLog private constructor(private val context: Context) {
     /** Writes the trip where a file manager finds it, and returns that place. */
     fun export(trip: Trip): String {
         val name = "trip-" + SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.US).format(Date(trip.start)) + ".csv"
-        val bytes = tripCsv(points(trip.id), TimeZone.getDefault()).toByteArray()
-        if (Build.VERSION.SDK_INT < 29) {
-            val file = File(context.getExternalFilesDir(null), name)
-            file.writeBytes(bytes)
-            return file.path
-        }
-        val folder = Environment.DIRECTORY_DOWNLOADS + "/CarLauncher"
-        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, "text/csv")
-            put(MediaStore.Downloads.RELATIVE_PATH, folder)
-        }) ?: error("no storage")
-        context.contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
-        return "$folder/$name"
+        return context.saveToDownloads(name, "text/csv", tripCsv(points(trip.id), TimeZone.getDefault()).toByteArray())
     }
 
     private fun show(t: Trip?) {

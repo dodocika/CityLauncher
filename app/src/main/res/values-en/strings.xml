@@ -83,4 +83,12 @@
     <string name="dont_keep">Do not keep</string>
     <string name="step_back">One point back</string>
     <string name="step_forward">One point forward</string>
+    <string name="view_values">View</string>
+    <string name="bus_door">Door</string>
+    <string name="bus_air">A/C</string>
+    <string name="bus_lights">Lights</string>
+    <string name="bus_gear">Gear</string>
+    <string name="bus_wheel">Wheel buttons</string>
+    <string name="bus_marked">Noted: %1$s</string>
+    <string name="bus_search">Searching…</string>
 </resources>
