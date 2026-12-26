@@ -1,0 +1,25 @@
+# Build output
+build/
+.gradle/
+.kotlin/
+captures/
+*.apk
+*.aab
+
+# Machine-specific
+local.properties
+.idea/
+*.iml
+
+# Signing keys and secrets - never commit
+*.jks
+*.keystore
+keystore.properties
+
+# OS / Synology Drive
+Thumbs.db
+desktop.ini
+.DS_Store
+.SynologyWorkingDirectory/
+*_Conflict.*
+dist/

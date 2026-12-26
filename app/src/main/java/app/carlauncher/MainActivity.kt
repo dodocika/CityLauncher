@@ -1,0 +1,227 @@
+package app.carlauncher
+
+import android.Manifest
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+internal sealed interface Page {
+    data object Home : Page
+    data object Drawer : Page
+    data object Settings : Page
+    data object Dark : Page
+    data class Pick(val slot: Slot) : Page
+}
+
+/** What must outlive the screen, which Android rebuilds when the language changes. */
+internal class Model(app: Application) : AndroidViewModel(app) {
+    val prefs = Prefs(app)
+    val drive = Drive(app)
+    val media = Media(app)
+    val status = Status(app)
+    var page by mutableStateOf<Page>(Page.Home)
+    var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
+}
+
+class MainActivity : ComponentActivity() {
+    private val model by viewModels<Model>()
+    private val prefs get() = model.prefs
+    private val drive get() = model.drive
+    private val media get() = model.media
+    private var page
+        get() = model.page
+        set(value) { model.page = value }
+    private var isHome by mutableStateOf(false)
+    private val homeAlias by lazy { ComponentName(this, "app.carlauncher.HomeAlias") }
+
+    private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { drive.start() }
+
+    /** The app has its own language switch because head units are often left in English. */
+    override fun attachBaseContext(base: Context) {
+        val config = base.resources.configuration.apply { setLocale(Locale.forLanguageTag(Prefs(base).language)) }
+        super.attachBaseContext(base.createConfigurationContext(config))
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
+        setContent { Root() }
+        if (!prefs.askedLocation) {
+            prefs.askedLocation = true
+            showLocationDialog()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        drive.start()
+        media.start()
+        model.status.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // ask Android, not our own switch: the user may have backed out of the system's home picker
+        val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        isHome = home?.activityInfo?.packageName == packageName
+    }
+
+    override fun onStop() {
+        super.onStop()
+        drive.stop()
+        media.stop()
+        model.status.stop()
+    }
+
+    /** Pressing Home while already here closes whatever is open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        page = Page.Home
+    }
+
+    @Composable
+    private fun Root() {
+        val loaded = model.apps
+        val apps = loaded.orEmpty()
+        var pending by remember { mutableStateOf<Slot?>(null) } // tapped before the apps were known
+        var slotVersion by remember { mutableIntStateOf(0) }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(Unit) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                pending = null
+                // right after boot Android can fail to hand out an icon, so look again before giving up
+                for (attempt in 1..3) {
+                    val fresh = loadApps(this@MainActivity, model.apps.orEmpty())
+                    model.apps = fresh
+                    if (fresh.all { it.icon != null }) break
+                    delay(5_000)
+                }
+            }
+        }
+        LaunchedEffect(drive.location != null) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { drive.refreshWeather(); delay(60_000) } }
+        }
+        LaunchedEffect(page == Page.Dark, prefs.hideBar) { showSystem(dark = page == Page.Dark, hideBar = prefs.hideBar) }
+        // measured, not assumed: a head unit may refuse to hide its bar, and then the bar keeps its space and its clock
+        val barShown = WindowInsets.safeDrawing.getTop(LocalDensity.current) > 0
+
+        val slots = remember(apps, slotVersion) {
+            SLOTS.associate { it.id to resolve(it, prefs.slot(it.id), apps) }
+        }
+        val repicked = remember(slots) { slots.filter { (id, app) -> app != null && app.component == prefs.slot(id) }.keys }
+        val openSlot = { s: Slot ->
+            val app = slots[s.id]
+            when {
+                loaded == null -> pending = s
+                app != null -> open(app)
+                s === PHONE -> openDialer()
+                else -> page = Page.Pick(s)
+            }
+        }
+        LaunchedEffect(loaded) { if (loaded != null) pending?.let { pending = null; openSlot(it) } }
+        BackHandler { if (page != Page.Home) page = Page.Home else if (!isHome) moveTaskToBack(true) }
+
+        val accent = prefs.accent
+        BoxWithConstraints(Modifier.fillMaxSize().background(Night)) {
+            // Lay out in design pixels (2000 wide), whatever density the head unit reports.
+            val scale = minOf(constraints.maxWidth / 2000f, constraints.maxHeight / 1180f)
+            CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
+                Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color)) {
+                    Home(
+                        accent, drive, media, model.status, barShown, slots, repicked,
+                        HomeActions(
+                            allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
+                            openPlayer = { openPlayer(apps) { openSlot(SPOTIFY) } },
+                            openSlot = openSlot, changeSlot = { page = Page.Pick(it) },
+                            screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings },
+                        ),
+                    )
+                }
+                if (page != Page.Home) Box(Modifier.fillMaxSize().background(Night).safeDrawingPadding()) {
+                    when (val p = page) {
+                        Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
+                        is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
+                        Page.Settings -> SettingsSheet(
+                            accent, prefs.language, prefs.hideBar, drive.ready, media.hasAccess, isHome,
+                            SettingsActions(
+                                setAccent = prefs::chooseAccent, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar,
+                                allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
+                                unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
+                            ),
+                        )
+                        else -> {}
+                    }
+                }
+                if (page == Page.Dark) Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { goHome() } })
+            }
+        }
+    }
+
+    private fun goHome() { page = Page.Home }
+
+    /** Dark: an app cannot switch the panel off, so black at the lowest brightness. A hidden bar comes back with a swipe from the edge. */
+    private fun showSystem(dark: Boolean, hideBar: Boolean) {
+        window.attributes = window.attributes.apply { screenBrightness = if (dark) 0f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE }
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val all = WindowInsetsCompat.Type.systemBars()
+        if (dark || hideBar) bars.hide(all) else bars.show(all)
+    }
+
+    /** The player's own screen, then its icon. With a player we cannot open, say so rather than open another app. */
+    private fun openPlayer(apps: List<AppEntry>, nothingPlaying: () -> Unit) {
+        val pkg = media.playerPackage
+        if (pkg == null) nothingPlaying()
+        else if (!media.openPlayer()) apps.firstOrNull { it.pkg == pkg }?.let { open(it) } ?: tryStart()
+    }
+
+    private fun requestLocation() {
+        if (drive.hasPermission) return tryStart(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+        // After two refusals Android stops showing the dialog, so go to the app's own page instead.
+        if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) showLocationDialog()
+        else tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    private fun showLocationDialog() =
+        askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+
+    private fun requestMusic() = tryStart(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+
+    private fun useAsHome(on: Boolean) {
+        val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        packageManager.setComponentEnabledSetting(homeAlias, state, PackageManager.DONT_KILL_APP)
+        if (!on) isHome = false // turning on is only true once the user has picked us, see onResume
+        if (on) tryStart(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+    }
+}
