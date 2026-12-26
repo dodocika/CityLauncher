@@ -167,16 +167,17 @@ private fun RowScope.Key(icon: ImageVector, label: Int, fill: Color, ink: Color,
 private fun Bar(slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions, modifier: Modifier) {
     Row(modifier.fillMaxWidth().height(192.dp), Arrangement.spacedBy(16.dp)) {
         val cell = Modifier.weight(1f).fillMaxHeight()
-        @Composable fun slot(s: Slot, glyph: ImageVector? = null, fill: Color = CardFill) {
-            // a button the user pointed at another app takes that app's name
-            val name = slots[s.id]?.label?.takeIf { s.id in repicked } ?: s.name ?: stringResource(s.nameRes)
-            BarTile(name, glyph, slots[s.id], cell, fill, { act.changeSlot(s) }) { act.openSlot(s) }
+        @Composable fun slot(s: Slot, glyph: ImageVector, fill: Color = CardFill) {
+            // A button the user pointed at another app takes that app's name. An app button takes its icon too;
+            // phone, radio and camera keep their sign, whichever app does the job.
+            val own = slots[s.id]?.takeIf { s.id in repicked }
+            BarTile(own?.label ?: s.name ?: stringResource(s.nameRes), glyph, own.takeIf { s.name != null }, cell, fill, { act.changeSlot(s) }) { act.openSlot(s) }
         }
         // holding it goes straight to Settings, also reachable if a system bar should cover the top of the screen
         BarTile(stringResource(R.string.all_apps), Icons.AllApps, null, cell, onLong = act.settings, onClick = act.allApps)
-        slot(YOUTUBE)
-        slot(SPOTIFY)
-        slot(PHONE_LINK)
+        slot(YOUTUBE, Icons.YouTube)
+        slot(SPOTIFY, Icons.Spotify)
+        slot(PHONE_LINK, Icons.PhoneLink)
         BarTile(stringResource(R.string.screen_off), Icons.ScreenOff, null, cell, onClick = act.screenOff)
         slot(PHONE, Icons.Phone)
         slot(RADIO, Icons.Radio)

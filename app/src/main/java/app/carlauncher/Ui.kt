@@ -78,7 +78,7 @@ private fun Tile(label: String, modifier: Modifier, onLong: (() -> Unit)?, onCli
 @Composable
 fun AppTile(app: AppEntry, onClick: () -> Unit) = Tile(app.label, Modifier.height(230.dp), null, onClick) { AppIcon(app, 128) }
 
-/** A button in the bottom bar: a line icon for car functions, the real icon for apps. */
+/** A button in the bottom bar: one family of line icons, except for an [app] the user put there. */
 @Composable
-fun BarTile(label: String, glyph: ImageVector?, app: AppEntry?, modifier: Modifier, fill: Color = CardFill, onLong: (() -> Unit)? = null, onClick: () -> Unit) =
-    Tile(label, modifier.card(32, fill), onLong, onClick) { if (glyph != null) Glyph(glyph, null, 72) else AppIcon(app, 72) }
+fun BarTile(label: String, glyph: ImageVector, app: AppEntry?, modifier: Modifier, fill: Color = CardFill, onLong: (() -> Unit)? = null, onClick: () -> Unit) =
+    Tile(label, modifier.card(32, fill), onLong, onClick) { if (app != null) AppIcon(app, 72) else Glyph(glyph, null, 72) }

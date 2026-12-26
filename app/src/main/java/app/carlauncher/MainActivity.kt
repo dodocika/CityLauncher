@@ -139,7 +139,10 @@ class MainActivity : ComponentActivity() {
         val slots = remember(apps, slotVersion) {
             SLOTS.associate { it.id to resolve(it, prefs.slot(it.id), apps) }
         }
-        val repicked = remember(slots) { slots.filter { (id, app) -> app != null && app.component == prefs.slot(id) }.keys }
+        // picking the very app the button would have found anyway does not count as a change
+        val repicked = remember(slots) {
+            SLOTS.filter { s -> slots[s.id].let { it != null && it.component == prefs.slot(s.id) && it != resolve(s, null, apps) } }.map { it.id }.toSet()
+        }
         val openSlot = { s: Slot ->
             val app = slots[s.id]
             when {
