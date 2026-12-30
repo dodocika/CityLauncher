@@ -80,31 +80,44 @@ fun isTrustedReleaseUrl(url: String): Boolean {
         host.endsWith(".githubusercontent.com")
 }
 
-/** Parses GitHub Releases `/releases/latest` JSON and picks the best `.apk` asset. */
+/**
+ * Parses either a GitHub Releases `/releases/latest` JSON payload or the lightweight `latest.json`
+ * manifest on the `apk` branch, picking the best trusted `.apk` download URL.
+ */
 fun parseLatestRelease(json: String): ReleaseUpdate? {
     val obj = runCatching { JSONObject(json) }.getOrNull() ?: return null
     if (obj.optBoolean("draft", false) || obj.optBoolean("prerelease", false)) return null
-    val tag = obj.optString("tag_name").trim()
+    val tag = obj.optString("tag_name").trim().ifEmpty { obj.optString("version_name").trim() }
     if (tag.isEmpty()) return null
-    val assets = obj.optJSONArray("assets") ?: return null
+    val notes = obj.optString("body").trim().ifEmpty { obj.optString("notes").trim() }.ifEmpty { null }
+
     var pickedUrl: String? = null
     var pickedSize = 0L
     var pickedPreferred = false
-    for (i in 0 until assets.length()) {
-        val asset = assets.optJSONObject(i) ?: continue
-        val name = asset.optString("name").trim()
-        if (!name.endsWith(".apk", ignoreCase = true)) continue
-        val url = asset.optString("browser_download_url").trim()
-        if (!isTrustedReleaseUrl(url)) continue
-        val preferred = name.contains("city", ignoreCase = true)
-        if (pickedUrl == null || (preferred && !pickedPreferred)) {
-            pickedUrl = url
-            pickedSize = asset.optLong("size", 0L)
-            pickedPreferred = preferred
+    val assets = obj.optJSONArray("assets")
+    if (assets != null) {
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name").trim()
+            if (!name.endsWith(".apk", ignoreCase = true)) continue
+            val url = asset.optString("browser_download_url").trim()
+            if (!isTrustedReleaseUrl(url)) continue
+            val preferred = name.contains("city", ignoreCase = true)
+            if (pickedUrl == null || (preferred && !pickedPreferred)) {
+                pickedUrl = url
+                pickedSize = asset.optLong("size", 0L)
+                pickedPreferred = preferred
+            }
+        }
+    }
+    if (pickedUrl == null) {
+        val direct = obj.optString("apk_url").trim()
+        if (direct.endsWith(".apk", ignoreCase = true) && isTrustedReleaseUrl(direct)) {
+            pickedUrl = direct
+            pickedSize = obj.optLong("size", 0L)
         }
     }
     val apkUrl = pickedUrl ?: return null
-    val notes = obj.optString("body").trim().ifEmpty { null }
     return ReleaseUpdate(
         tag = tag,
         versionName = normalizeVersion(tag),
@@ -309,8 +322,24 @@ class AppUpdater(private val context: Context) {
     }
 
     private fun fetchLatestRelease(): ReleaseUpdate? {
-        val url = "https://api.github.com/repos/$UPDATE_REPO/releases/latest"
-        val conn = openFollowingRedirects(url, connectMs = 10_000, readMs = 15_000, acceptJson = true) ?: return null
+        val fromApi = fetchReleaseFromUrl(
+            "https://api.github.com/repos/$UPDATE_REPO/releases/latest",
+            acceptJson = true,
+        )
+        val fromManifest = fetchReleaseFromUrl(
+            "https://raw.githubusercontent.com/$UPDATE_REPO/apk/latest.json",
+            acceptJson = false,
+        )
+        return when {
+            fromApi != null && fromManifest != null ->
+                if (isNewerVersion(fromManifest.versionName, fromApi.versionName)) fromManifest else fromApi
+            fromApi != null -> fromApi
+            else -> fromManifest
+        }
+    }
+
+    private fun fetchReleaseFromUrl(url: String, acceptJson: Boolean): ReleaseUpdate? {
+        val conn = openFollowingRedirects(url, connectMs = 10_000, readMs = 15_000, acceptJson = acceptJson) ?: return null
         return try {
             if (conn.responseCode !in 200..299) null
             else conn.inputStream.bufferedReader().use { parseLatestRelease(it.readText()) }

@@ -223,5 +223,10 @@ class LogicTest {
 
         val draftJson = """{"tag_name":"v0.7.27-city","draft":true,"prerelease":false,"assets":[{"name":"CityLauncher.apk","browser_download_url":"https://github.com/dodocika/CityLauncher/releases/download/v0.7.27-city/CityLauncher.apk"}]}"""
         assertNull(parseLatestRelease(draftJson))
+
+        val manifestJson = """{"tag_name":"v0.7.25-city","apk_url":"https://raw.githubusercontent.com/dodocika/CityLauncher/apk/CityLauncher-0.7.25-city.apk","size":17000000,"notes":"Auto-update"}"""
+        val manifestParsed = parseLatestRelease(manifestJson)
+        assertEquals("0.7.25-city", manifestParsed?.versionName)
+        assertEquals("https://raw.githubusercontent.com/dodocika/CityLauncher/apk/CityLauncher-0.7.25-city.apk", manifestParsed?.apkUrl)
     }
 }
