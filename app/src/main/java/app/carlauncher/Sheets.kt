@@ -53,10 +53,23 @@ private fun AppGrid(apps: List<AppEntry>, onClick: (AppEntry) -> Unit) =
     }
 
 class SettingsActions(
+    val openGarage: () -> Unit,
     val setAccent: (Accent) -> Unit,
+    val setThemeMode: (ThemeMode) -> Unit,
+    val setMapDisplay: (MapDisplayMode) -> Unit,
+    val setMapLayout: (MapLayout) -> Unit,
+    val setCarScene: (CarSceneStyle) -> Unit,
+    val setNightSky: (NightSky) -> Unit,
+    val setCarView: (CarView) -> Unit,
+    val setMap3d: (Boolean) -> Unit,
+    val setMapCarIcon: (Boolean) -> Unit,
     val setLanguage: (String) -> Unit,
     val setHideBar: (Boolean) -> Unit,
     val setKeepRoute: (Boolean) -> Unit,
+    val setAutoUpdate: (Boolean) -> Unit,
+    val checkUpdate: () -> Unit,
+    val downloadUpdate: (ReleaseUpdate) -> Unit,
+    val installUpdate: () -> Unit,
     val allowLocation: () -> Unit,
     val allowMusic: () -> Unit,
     val setHome: (Boolean) -> Unit,
@@ -66,9 +79,57 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute: Boolean, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapDisplay: MapDisplayMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, map3d: Boolean, mapCarIcon: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
+        val carThumb = rememberPaintedCar(carModel.rearRes, carModel.rearMaskRes, carPaint)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
+            Line(R.string.my_car) {
+                Row(
+                    Modifier
+                        .height(104.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(Tile)
+                        .tap(26, onClick = act.openGarage)
+                        .padding(horizontal = 24.dp),
+                    Arrangement.spacedBy(18.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    if (carThumb != null) {
+                        Image(carThumb, carModel.fullName, Modifier.size(80.dp))
+                    }
+                    Column {
+                        Txt(carModel.fullName, 30, bold = true)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(carPaint.swatch)
+                                    .border(1.dp, Color(0x44808080), CircleShape),
+                            )
+                            Txt(stringResource(carPaint.nameRes), 24, Dim)
+                        }
+                    }
+                }
+                Pill(stringResource(R.string.choose_car), accent.color, accent.on, onClick = act.openGarage)
+            }
+            Line(R.string.map_display) {
+                listOf(
+                    MapDisplayMode.IN_APP to R.string.map_display_in_app,
+                    MapDisplayMode.GOOGLE_MAPS_PIP to R.string.map_display_gmaps,
+                ).forEach { (mode, name) ->
+                    Choice(stringResource(name), mode == mapDisplay, accent) { act.setMapDisplay(mode) }
+                }
+            }
+            Line(R.string.map_layout) {
+                listOf(
+                    MapLayout.NORMAL to R.string.layout_normal,
+                    MapLayout.LEFT_RUDDER to R.string.layout_left_rudder,
+                    MapLayout.RIGHT_RUDDER to R.string.layout_right_rudder,
+                ).forEach { (layout, name) ->
+                    Choice(stringResource(name), layout == mapLayout, accent) { act.setMapLayout(layout) }
+                }
+            }
             Line(R.string.accent) {
                 PRESETS.forEach { (name, a) ->
                     val on = a.color == accent.color
@@ -83,6 +144,50 @@ fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute:
                 }
             }
             Line(R.string.custom_color) { HueBar { act.setAccent(Accent(Color.hsv(it, .82f, 1f))) } }
+            Line(R.string.theme_mode) {
+                listOf(
+                    ThemeMode.AUTO to R.string.theme_auto,
+                    ThemeMode.LIGHT to R.string.theme_light,
+                    ThemeMode.DARK to R.string.theme_dark,
+                ).forEach { (mode, name) ->
+                    Choice(stringResource(name), mode == themeMode, accent) { act.setThemeMode(mode) }
+                }
+            }
+            Line(R.string.car_scene) {
+                listOf(
+                    CarSceneStyle.LIVING to R.string.scene_living,
+                    CarSceneStyle.CLASSIC to R.string.scene_classic,
+                ).forEach { (style, name) ->
+                    Choice(stringResource(name), style == carScene, accent) { act.setCarScene(style) }
+                }
+            }
+            if (carScene == CarSceneStyle.LIVING) {
+                Line(R.string.night_sky) {
+                    listOf(
+                        NightSky.CITY_LIGHTS to R.string.night_sky_city,
+                        NightSky.STARRY_SKY to R.string.night_sky_stars,
+                    ).forEach { (sky, name) ->
+                        Choice(stringResource(name), sky == nightSky, accent) { act.setNightSky(sky) }
+                    }
+                }
+            }
+            Line(R.string.car_view) {
+                listOf(CarView.REAR_ROAD to R.string.car_view_rear, CarView.FRONT_ROLLING to R.string.car_view_front).forEach { (view, name) ->
+                    Choice(stringResource(name), view == carView, accent) { act.setCarView(view) }
+                }
+            }
+            if (mapDisplay == MapDisplayMode.IN_APP) {
+                Line(R.string.map_mode) {
+                    listOf(true to R.string.map_3d, false to R.string.map_2d).forEach { (is3d, name) ->
+                        Choice(stringResource(name), is3d == map3d, accent) { act.setMap3d(is3d) }
+                    }
+                }
+                Line(R.string.nav_icon) {
+                    listOf(true to R.string.nav_icon_car, false to R.string.nav_icon_arrow).forEach { (car, name) ->
+                        Choice(stringResource(name), car == mapCarIcon, accent) { act.setMapCarIcon(car) }
+                    }
+                }
+            }
             Line(R.string.language) {
                 listOf("th" to "ไทย", "en" to "English").forEach { (code, name) -> Choice(name, code == language, accent) { act.setLanguage(code) } }
             }
@@ -96,6 +201,46 @@ fun SettingsSheet(accent: Accent, language: String, hideBar: Boolean, keepRoute:
             Line(R.string.perm_music) { Permission(music, accent, act.allowMusic) }
             Line(R.string.home_screen) { Pill(stringResource(if (isHome) R.string.stop_home else R.string.use_as_home)) { act.setHome(!isHome) } }
             if (isHome) Line(R.string.auto_home) { Permission(opensItself, accent, act.openItself) }
+            Line(R.string.auto_update) {
+                listOf(true to R.string.auto_update_on, false to R.string.auto_update_off).forEach { (on, name) ->
+                    Choice(stringResource(name), on == autoUpdate, accent) { act.setAutoUpdate(on) }
+                }
+            }
+            Line(R.string.app_update) {
+                when (updateState) {
+                    UpdateState.Idle -> {
+                        Pill(stringResource(R.string.update_check), onClick = act.checkUpdate)
+                        Txt("v${BuildConfig.VERSION_NAME}", 28, Dim)
+                    }
+                    UpdateState.Checking -> {
+                        Txt(stringResource(R.string.update_checking), 30, Dim)
+                    }
+                    is UpdateState.UpToDate -> {
+                        Pill(stringResource(R.string.update_check), onClick = act.checkUpdate)
+                        Txt(stringResource(R.string.update_up_to_date, BuildConfig.VERSION_NAME), 28, Dim)
+                    }
+                    is UpdateState.Available -> {
+                        Pill(stringResource(R.string.update_download, updateState.release.versionName), accent.color, accent.on) {
+                            act.downloadUpdate(updateState.release)
+                        }
+                    }
+                    is UpdateState.Downloading -> {
+                        val label = if (updateState.progress >= 0) {
+                            stringResource(R.string.update_downloading, updateState.release.versionName, updateState.progress)
+                        } else {
+                            stringResource(R.string.update_downloading_unknown, updateState.release.versionName)
+                        }
+                        Txt(label, 30, accent.color, bold = true)
+                    }
+                    is UpdateState.ReadyToInstall -> {
+                        Pill(stringResource(R.string.update_install, updateState.release.versionName), accent.color, accent.on, onClick = act.installUpdate)
+                    }
+                    is UpdateState.Failed -> {
+                        Pill(stringResource(R.string.update_retry), onClick = act.checkUpdate)
+                        Txt(stringResource(R.string.update_failed), 28, Dim)
+                    }
+                }
+            }
             Line(R.string.unit_settings) { Pill(stringResource(R.string.unit_settings), onClick = act.unitSettings) }
             Txt(stringResource(R.string.credits) + " · v" + BuildConfig.VERSION_NAME, 24, Dim, Modifier.padding(vertical = 20.dp))
         }

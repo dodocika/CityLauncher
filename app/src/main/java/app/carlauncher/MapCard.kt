@@ -1,14 +1,24 @@
 package app.carlauncher
 
+import android.graphics.RectF
 import android.location.Location
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -24,26 +34,41 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.VectorSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
+import org.maplibre.geojson.Point as MapPoint
 
 /** A map in our own style that follows the screen's lifecycle. [ready] runs once, when layers can be added. */
 @Composable
-fun rememberMapView(gestures: Boolean, onDrawn: () -> Unit = {}, ready: (MapLibreMap, Style) -> Unit): MapView {
+fun rememberMapView(gestures: Boolean, light: Boolean = false, onDrawn: () -> Unit = {}, ready: (MapLibreMap, Style) -> Unit): MapView {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val initialUri = if (light) "asset://map_light.json" else "asset://map.json"
+    val initialBg = if (light) 0xFFE7ECF2.toInt() else 0xFF121317.toInt()
     val view = remember {
         MapLibre.getInstance(context)
         val options = MapLibreMapOptions.createFromAttributes(context)
             .textureMode(true) // a SurfaceView would ignore the card's rounded corners
             .compassEnabled(false).logoEnabled(false).attributionEnabled(false)
-            .foregroundLoadColor(0xFF121317.toInt())
+            .foregroundLoadColor(initialBg)
             .camera(CameraPosition.Builder().target(LatLng(13.5, 101.0)).zoom(4.5).build())
         MapView(context, options).apply {
             onCreate(null)
             addOnDidFinishRenderingMapListener { complete -> if (complete) onDrawn() }
             getMapAsync { map ->
                 map.uiSettings.setAllGesturesEnabled(gestures)
+                // Unlock steeper 3D driving perspective (default MapLibre cap is 60 deg)
+                map.setMaxPitchPreference(75.0)
                 // our own copy of the style: right colours from the first frame, and nothing to wait for on a slow hotspot
-                map.setStyle(Style.Builder().fromUri("asset://map.json")) { ready(map, it) }
+                map.setStyle(Style.Builder().fromUri(initialUri)) { ready(map, it) }
             }
         }
     }
@@ -69,34 +94,568 @@ fun rememberMapView(gestures: Boolean, onDrawn: () -> Unit = {}, ready: (MapLibr
     return view
 }
 
-/** A picture of where the car is. Touches go to the card, which opens the real navigation app. */
+private const val ROUTE_GEO_SOURCE_ID = "nav_route_geo_src"
+private const val ROUTE_CASING_ID = "nav_route_casing"
+private const val ROUTE_INNER_ID = "nav_route_inner"
+
+private fun ensureRouteLayers(style: Style, light: Boolean) {
+    val innerColor = if (light) "#1A73E8" else "#4D90FE"
+    val casingColor = if (light) "#0D47A1" else "#174EA6"
+
+    if (style.getSource(ROUTE_GEO_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(ROUTE_GEO_SOURCE_ID, FeatureCollection.fromFeatures(emptyList())))
+    }
+    val existingCasing = style.getLayer(ROUTE_CASING_ID)
+    val existingInner = style.getLayer(ROUTE_INNER_ID)
+    if (existingCasing != null && existingInner != null) {
+        existingCasing.setProperties(PropertyFactory.lineColor(casingColor))
+        existingInner.setProperties(PropertyFactory.lineColor(innerColor))
+        return
+    }
+
+    val casing = LineLayer(ROUTE_CASING_ID, ROUTE_GEO_SOURCE_ID).withProperties(
+        PropertyFactory.lineColor(casingColor),
+        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        PropertyFactory.lineWidth(
+            Expression.interpolate(
+                Expression.exponential(1.4f),
+                Expression.zoom(),
+                Expression.stop(10, 7f),
+                Expression.stop(16, 22f),
+                Expression.stop(20, 42f),
+            ),
+        ),
+    )
+    val inner = LineLayer(ROUTE_INNER_ID, ROUTE_GEO_SOURCE_ID).withProperties(
+        PropertyFactory.lineColor(innerColor),
+        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        PropertyFactory.lineWidth(
+            Expression.interpolate(
+                Expression.exponential(1.4f),
+                Expression.zoom(),
+                Expression.stop(10, 4.5f),
+                Expression.stop(16, 16f),
+                Expression.stop(20, 32f),
+            ),
+        ),
+    )
+    val anchor = listOf("building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
+    if (anchor != null) {
+        style.addLayerBelow(casing, anchor)
+        style.addLayerBelow(inner, anchor)
+    } else {
+        style.addLayer(casing)
+        style.addLayer(inner)
+    }
+}
+
+private fun extractSegments(features: List<Feature>, priority: Boolean, defaultRank: Int): List<RoadSeg> {
+    val out = ArrayList<RoadSeg>(features.size)
+    for (f in features) {
+        val rank = if (priority) {
+            3
+        } else {
+            when (runCatching { f.getStringProperty("class") }.getOrNull()) {
+                "motorway" -> 3
+                "trunk", "primary", "secondary", "tertiary" -> 2
+                else -> defaultRank
+            }
+        }
+        when (val g = f.geometry()) {
+            is LineString -> {
+                val pts = g.coordinates().map { GeoPt(it.latitude(), it.longitude()) }
+                if (pts.size >= 2) out.add(RoadSeg(pts, rank, priority))
+            }
+            is MultiLineString -> {
+                for (line in g.coordinates()) {
+                    val pts = line.map { GeoPt(it.latitude(), it.longitude()) }
+                    if (pts.size >= 2) out.add(RoadSeg(pts, rank, priority))
+                }
+            }
+        }
+    }
+    return out
+}
+
+/**
+ * Draws ONE single continuous Google-Maps blue route line starting directly under the car
+ * and tracing forward along the road being driven (even on unnamed local roads when Google Maps
+ * only sends "เลี้ยวขวา" / "1.3 กม."), without ever turning branching side roads blue.
+ */
+private fun updateTracedRoute(
+    map: MapLibreMap,
+    style: Style,
+    view: MapView,
+    location: Location?,
+    nav: NavInfo?,
+    light: Boolean,
+) {
+    runCatching {
+        ensureRouteLayers(style, light)
+        val source = style.getSourceAs<GeoJsonSource>(ROUTE_GEO_SOURCE_ID) ?: return
+        if (nav == null || location == null) {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+            return
+        }
+
+        val segments = ArrayList<RoadSeg>()
+
+        // 1) Priority segments matching Google Maps' current highway number or street name
+        val filter: Expression? = when {
+            !nav.routeRef.isNullOrBlank() -> Expression.eq(Expression.get("ref"), Expression.literal(nav.routeRef))
+            nav.roadNames.isNotEmpty() -> {
+                val preds = nav.roadNames.flatMap { name ->
+                    listOf(
+                        Expression.eq(Expression.get("name"), Expression.literal(name)),
+                        Expression.eq(Expression.get("name:th"), Expression.literal(name)),
+                    )
+                }
+                Expression.any(*preds.toTypedArray())
+            }
+            else -> null
+        }
+        if (filter != null) {
+            val named = runCatching {
+                style.getSourceAs<VectorSource>("openmaptiles")
+                    ?.querySourceFeatures(arrayOf("transportation_name"), filter)
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+            segments += extractSegments(named, priority = true, defaultRank = 3)
+        }
+
+        // 2) Full loaded vector tile road network (extends 5-12+ km past the 3D horizon, never clipped short!)
+        val roadFilter = Expression.match(
+            Expression.get("class"),
+            Expression.literal("motorway"), Expression.literal(true),
+            Expression.literal("trunk"), Expression.literal(true),
+            Expression.literal("primary"), Expression.literal(true),
+            Expression.literal("secondary"), Expression.literal(true),
+            Expression.literal("tertiary"), Expression.literal(true),
+            Expression.literal("minor"), Expression.literal(true),
+            Expression.literal("service"), Expression.literal(true),
+            Expression.literal(false),
+        )
+        val tileRoads = runCatching {
+            style.getSourceAs<VectorSource>("openmaptiles")
+                ?.querySourceFeatures(arrayOf("transportation"), roadFilter)
+                .orEmpty()
+        }.getOrDefault(emptyList())
+        segments += extractSegments(tileRoads, priority = false, defaultRank = 1)
+
+        // 3) Fallback rendered roads if source tile cache is still warming up
+        if (tileRoads.isEmpty()) {
+            val w = view.width.toFloat()
+            val h = view.height.toFloat()
+            if (w > 0f && h > 0f) {
+                val rendered = runCatching {
+                    map.queryRenderedFeatures(
+                        RectF(0f, 0f, w, h),
+                        "highway_motorway_inner",
+                        "highway_major_inner",
+                        "highway_minor",
+                    )
+                }.getOrDefault(emptyList())
+                segments += extractSegments(rendered, priority = false, defaultRank = 1)
+            }
+        }
+
+        if (segments.isEmpty()) return
+
+        val heading = if (location.hasBearing() && location.speed > 2f) {
+            location.bearing.toDouble()
+        } else {
+            map.cameraPosition.bearing
+        }
+        val traced = traceForwardRoad(GeoPt(location.latitude, location.longitude), heading, segments)
+        if (traced.size >= 2) {
+            val line = LineString.fromLngLats(traced.map { MapPoint.fromLngLat(it.lon, it.lat) })
+            source.setGeoJson(Feature.fromGeometry(line))
+        } else {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+        }
+    }
+}
+
+/** A live 3D/2D navigation map following the car's GPS position and heading. */
 @Composable
-fun LiveMap(location: Location?, accent: Accent, modifier: Modifier = Modifier) {
+fun LiveMap(
+    location: Location?,
+    nav: NavInfo?,
+    accent: Accent,
+    carModel: CarModel = CarModel.HONDA_CITY,
+    carPaint: CarPaint = CarPaint.WHITE,
+    light: Boolean = true,
+    is3d: Boolean = true,
+    carIcon: Boolean = true,
+    zoom: Double = 16.6,
+    modifier: Modifier = Modifier,
+) {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var style by remember { mutableStateOf<Style?>(null) }
+    var appliedLight by remember { mutableStateOf(light) }
+    var boxHeightPx by remember { mutableIntStateOf(0) }
     var drawn by remember { mutableStateOf(false) }
     var late by remember { mutableStateOf(false) }
-    val view = rememberMapView(gestures = false, onDrawn = { drawn = true }) { m, _ -> map = m }
+    var routeTick by remember { mutableIntStateOf(0) }
+    var lastRenderMs by remember { mutableLongStateOf(0L) }
+    val view = rememberMapView(
+        gestures = false,
+        light = light,
+        onDrawn = {
+            drawn = true
+            val now = System.currentTimeMillis()
+            if (now - lastRenderMs > 700L) {
+                lastRenderMs = now
+                routeTick++
+            }
+        },
+    ) { m, s ->
+        map = m
+        style = s
+        m.addOnCameraIdleListener { routeTick++ }
+    }
     LaunchedEffect(Unit) { delay(8_000); late = true }
-    LaunchedEffect(location, map) {
+    LaunchedEffect(light, map) {
+        val m = map ?: return@LaunchedEffect
+        if (light != appliedLight) {
+            appliedLight = light
+            m.setStyle(Style.Builder().fromUri(if (light) "asset://map_light.json" else "asset://map.json")) { s ->
+                style = s
+                routeTick++
+            }
+        }
+    }
+    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav != null, light, routeTick) {
+        val m = map ?: return@LaunchedEffect
+        val s = style ?: return@LaunchedEffect
+        if (s.isFullyLoaded) updateTracedRoute(m, s, view, location, nav, light)
+    }
+    // Lower car position (78% down in 3D, 62% down in 2D) so the road ahead fills the screen like Google Maps
+    val puckBias = if (is3d) 0.56f else 0.24f
+    LaunchedEffect(location, map, zoom, is3d, boxHeightPx) {
         val m = map ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
         val far = m.cameraPosition.zoom < 10
         val heading = if (l.hasBearing() && l.speed > 2f) l.bearing.toDouble() else m.cameraPosition.bearing
+        val hPx = if (boxHeightPx > 0) boxHeightPx else view.height
+        val topPad = if (hPx > 0) hPx * puckBias.toDouble() else 0.0
         val update = CameraUpdateFactory.newCameraPosition(
-            CameraPosition.Builder().target(LatLng(l.latitude, l.longitude)).zoom(15.5).bearing(heading).build(),
+            CameraPosition.Builder()
+                .target(LatLng(l.latitude, l.longitude))
+                .zoom(zoom)
+                .bearing(heading)
+                .tilt(if (is3d) 70.0 else 0.0)
+                .padding(0.0, topPad, 0.0, 0.0)
+                .build(),
         )
-        if (far) m.moveCamera(update) else m.easeCamera(update, 700, false)
+        if (far) m.moveCamera(update) else m.easeCamera(update, 600, false)
     }
 
-    Box(modifier.background(Color(0xFF121317))) {
+    val bg = if (light) Color(0xFFE7ECF2) else Color(0xFF121317)
+    val noteColor = if (light) Color(0xFF4A505C) else Dim
+    val horizonTop = if (light) Color(0xE0CFE3FA) else Color(0xE80B0E16)
+    Box(modifier.background(bg).onSizeChanged { boxHeightPx = it.height }) {
         AndroidView({ view }, Modifier.fillMaxSize())
+        // Atmospheric horizon mist along the top edge in deep 70-degree 3D driving view
+        if (is3d) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(108.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to horizonTop,
+                            0.45f to horizonTop.copy(alpha = 0.38f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
+        }
         if (late && !drawn) {
-            Txt(stringResource(R.string.map_offline), 28, Dim, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
+            Txt(stringResource(R.string.map_offline), 28, noteColor, Modifier.align(Alignment.TopCenter).padding(top = 60.dp))
         } else if (location != null) {
-            Box(Modifier.align(Alignment.Center).size(96.dp).background(accent.color.copy(alpha = .28f), CircleShape), Alignment.Center) {
-                Glyph(Icons.Arrow, null, 48, Color.White)
+            val puckAlign = BiasAlignment(0f, puckBias)
+            if (carIcon) {
+                MapCarMarker(
+                    carModel = carModel,
+                    carPaint = carPaint,
+                    is3d = is3d,
+                    night = !light,
+                    modifier = Modifier.align(puckAlign).size(if (is3d) 118.dp else 92.dp),
+                )
+            } else {
+                Box(Modifier.align(puckAlign).size(116.dp).background(accent.color.copy(alpha = 0.22f), CircleShape), Alignment.Center) {
+                    Box(
+                        Modifier
+                            .size(72.dp)
+                            .background(Color.White, CircleShape)
+                            .padding(6.dp)
+                            .background(accent.color, CircleShape),
+                        Alignment.Center,
+                    ) {
+                        Glyph(Icons.Arrow, null, 38, Color.White)
+                    }
+                }
             }
         }
-        Txt("© OpenStreetMap", 20, Dim, Modifier.align(Alignment.TopEnd).padding(14.dp))
+        Txt("© OpenStreetMap", 20, noteColor, Modifier.align(Alignment.TopStart).padding(18.dp))
+    }
+}
+
+private fun shadeColor(c: Color, factor: Float): Color = Color(
+    red = (c.red * factor).coerceIn(0f, 1f),
+    green = (c.green * factor).coerceIn(0f, 1f),
+    blue = (c.blue * factor).coerceIn(0f, 1f),
+    alpha = c.alpha,
+)
+
+private fun tintHighlight(c: Color, amount: Float): Color = Color(
+    red = (c.red + (1f - c.red) * amount).coerceIn(0f, 1f),
+    green = (c.green + (1f - c.green) * amount).coerceIn(0f, 1f),
+    blue = (c.blue + (1f - c.blue) * amount).coerceIn(0f, 1f),
+    alpha = c.alpha,
+)
+
+/**
+ * Google-Maps-style bird's-eye 3D chase / 2D top-down vector car marker matching the map's
+ * camera angle, the user's chosen body style (Sedan / Hatchback / SUV / Pickup), and paint color.
+ */
+@Composable
+private fun MapCarMarker(
+    carModel: CarModel,
+    carPaint: CarPaint,
+    is3d: Boolean,
+    night: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val bodyBase = carPaint.swatch
+    val bodyLight = tintHighlight(bodyBase, if (carPaint == CarPaint.BLACK) 0.28f else 0.32f)
+    val bodySide = shadeColor(bodyBase, if (carPaint == CarPaint.WHITE) 0.84f else 0.72f)
+    val bodyRear = shadeColor(bodyBase, if (carPaint == CarPaint.WHITE) 0.74f else 0.56f)
+    val outline = Color(0xFF1A1F29)
+    val glassTop = Color(0xFF2B3548)
+    val glassBot = Color(0xFF161C27)
+
+    val isPickup = carModel == CarModel.TOYOTA_REVO
+    val isSuv = carModel == CarModel.HONDA_HRV || carModel == CarModel.TOYOTA_FORTUNER
+    val isHatch = carModel == CarModel.HONDA_JAZZ
+
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+
+        // 1) Subtle night headlight beams projecting forward on the road
+        if (night) {
+            for (side in floatArrayOf(-1f, 1f)) {
+                val beam = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx + side * w * 0.14f, h * 0.18f)
+                    lineTo(cx + side * w * 0.26f, 0f)
+                    lineTo(cx + side * w * 0.04f, 0f)
+                    close()
+                }
+                drawPath(
+                    beam,
+                    Brush.verticalGradient(0f to Color.Transparent, 1f to Color(0x66FFF4CC), startY = 0f, endY = h * 0.20f),
+                )
+            }
+        }
+
+        // 2) Soft grounded drop shadow beneath the car
+        val shadowC = Offset(cx, h * (if (is3d) 0.62f else 0.54f))
+        val shadowR = w * 0.34f
+        withTransform({ scale(1.02f, if (is3d) 1.38f else 1.48f, shadowC) }) {
+            drawCircle(
+                Brush.radialGradient(
+                    0f to Color.Black.copy(alpha = 0.56f),
+                    0.62f to Color.Black.copy(alpha = 0.28f),
+                    1f to Color.Transparent,
+                    center = shadowC,
+                    radius = shadowR,
+                ),
+                shadowR,
+                shadowC,
+            )
+        }
+
+        // Perspective taper: slightly narrower at front hood, wider at rear in 3D chase view
+        val frontHalf = w * (if (is3d) 0.175f else 0.205f)
+        val midHalf = w * (if (is3d) 0.235f else 0.230f)
+        val rearHalf = w * (if (is3d) 0.258f else 0.222f)
+        val topY = h * 0.13f
+        val botY = h * (if (is3d) 0.88f else 0.87f)
+        val rearFaceH = if (is3d) h * 0.13f else h * 0.04f
+        val deckY = botY - rearFaceH
+
+        // 3) Side wing mirrors
+        val mirrorY = h * 0.38f
+        for (side in floatArrayOf(-1f, 1f)) {
+            drawOval(
+                color = bodySide,
+                topLeft = Offset(cx + side * (midHalf + w * 0.01f) - (if (side < 0) w * 0.065f else 0f), mirrorY - h * 0.025f),
+                size = androidx.compose.ui.geometry.Size(w * 0.065f, h * 0.046f),
+            )
+        }
+
+        // 4) Main 3D body shell (angled perspective top + sides)
+        val bodyPath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx - frontHalf, topY + h * 0.04f)
+            quadraticTo(cx, topY - h * 0.02f, cx + frontHalf, topY + h * 0.04f)
+            cubicTo(cx + midHalf * 1.03f, h * 0.34f, cx + rearHalf * 1.03f, h * 0.62f, cx + rearHalf, deckY)
+            lineTo(cx + rearHalf * 0.96f, botY - h * 0.02f)
+            quadraticTo(cx, botY + h * 0.02f, cx - rearHalf * 0.96f, botY - h * 0.02f)
+            lineTo(cx - rearHalf, deckY)
+            cubicTo(cx - rearHalf * 1.03f, h * 0.62f, cx - midHalf * 1.03f, h * 0.34f, cx - frontHalf, topY + h * 0.04f)
+            close()
+        }
+        drawPath(
+            bodyPath,
+            Brush.horizontalGradient(
+                0f to bodySide,
+                0.24f to bodyBase,
+                0.50f to bodyLight,
+                0.76f to bodyBase,
+                1f to bodySide,
+                startX = cx - rearHalf,
+                endX = cx + rearHalf,
+            ),
+        )
+
+        // 5) Upright rear bumper/tailgate fascia visible in 3D chase angle
+        if (is3d) {
+            val rearFascia = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx - rearHalf, deckY)
+                quadraticTo(cx, deckY + h * 0.025f, cx + rearHalf, deckY)
+                lineTo(cx + rearHalf * 0.96f, botY - h * 0.02f)
+                quadraticTo(cx, botY + h * 0.02f, cx - rearHalf * 0.96f, botY - h * 0.02f)
+                close()
+            }
+            drawPath(rearFascia, bodyRear)
+            // Subtle dark lower diffuser & plate shadow
+            drawRoundRect(
+                color = Color(0xFF232834),
+                topLeft = Offset(cx - rearHalf * 0.34f, deckY + rearFaceH * 0.32f),
+                size = androidx.compose.ui.geometry.Size(rearHalf * 0.68f, rearFaceH * 0.36f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f),
+            )
+        }
+
+        // 6) Windshield, roof, rear glass / pickup cargo bed tailored to CarModel body style
+        val windTopY = h * 0.27f
+        val windBotY = h * 0.42f
+        val windshield = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx - frontHalf * 0.78f, windTopY)
+            quadraticTo(cx, windTopY - h * 0.02f, cx + frontHalf * 0.78f, windTopY)
+            lineTo(cx + midHalf * 0.72f, windBotY)
+            quadraticTo(cx, windBotY - h * 0.015f, cx - midHalf * 0.72f, windBotY)
+            close()
+        }
+        drawPath(windshield, Brush.verticalGradient(0f to glassTop, 1f to glassBot, startY = windTopY, endY = windBotY))
+
+        val roofTopY = windBotY
+        val roofBotY = when {
+            isPickup -> h * 0.57f
+            isSuv || isHatch -> h * 0.69f
+            else -> h * 0.62f
+        }
+        val roofTopHalf = midHalf * 0.68f
+        val roofBotHalf = rearHalf * (if (isSuv || isHatch) 0.72f else 0.66f)
+        val roofPath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(cx - roofTopHalf, roofTopY)
+            lineTo(cx + roofTopHalf, roofTopY)
+            lineTo(cx + roofBotHalf, roofBotY)
+            lineTo(cx - roofBotHalf, roofBotY)
+            close()
+        }
+        drawPath(
+            roofPath,
+            Brush.verticalGradient(0f to bodyLight, 1f to bodyBase, startY = roofTopY, endY = roofBotY),
+        )
+
+        // Side greenhouse glass strips
+        for (side in floatArrayOf(-1f, 1f)) {
+            val sideGlass = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx + side * (roofTopHalf + w * 0.008f), roofTopY + h * 0.01f)
+                lineTo(cx + side * (midHalf * 0.88f), roofTopY + h * 0.03f)
+                lineTo(cx + side * (rearHalf * 0.86f), roofBotY - h * 0.01f)
+                lineTo(cx + side * (roofBotHalf + w * 0.008f), roofBotY)
+                close()
+            }
+            drawPath(sideGlass, glassBot.copy(alpha = 0.88f))
+        }
+
+        // SUV roof rails
+        if (isSuv) {
+            for (side in floatArrayOf(-1f, 1f)) {
+                drawLine(
+                    color = Color(0xCCCFD6E0),
+                    start = Offset(cx + side * roofTopHalf * 0.84f, roofTopY + h * 0.02f),
+                    end = Offset(cx + side * roofBotHalf * 0.84f, roofBotY - h * 0.02f),
+                    strokeWidth = w * 0.022f,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+            }
+        }
+
+        // Rear window or Pickup cargo bed
+        if (isPickup) {
+            val cabGlassBot = roofBotY + h * 0.045f
+            drawRect(glassBot, Offset(cx - roofBotHalf * 0.90f, roofBotY), androidx.compose.ui.geometry.Size(roofBotHalf * 1.80f, cabGlassBot - roofBotY))
+            // Open dark truck bed behind double cab
+            val bedTop = cabGlassBot + h * 0.015f
+            val bedBot = deckY - h * 0.025f
+            drawRoundRect(
+                color = Color(0xFF1F242E),
+                topLeft = Offset(cx - rearHalf * 0.78f, bedTop),
+                size = androidx.compose.ui.geometry.Size(rearHalf * 1.56f, (bedBot - bedTop).coerceAtLeast(4f)),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f),
+            )
+        } else {
+            val rearGlassBot = if (isSuv || isHatch) deckY - h * 0.015f else h * 0.715f
+            val rearGlass = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx - roofBotHalf * 0.95f, roofBotY)
+                lineTo(cx + roofBotHalf * 0.95f, roofBotY)
+                lineTo(cx + rearHalf * 0.82f, rearGlassBot)
+                quadraticTo(cx, rearGlassBot + h * 0.015f, cx - rearHalf * 0.82f, rearGlassBot)
+                close()
+            }
+            drawPath(rearGlass, Brush.verticalGradient(0f to glassBot, 1f to glassTop, startY = roofBotY, endY = rearGlassBot))
+        }
+
+        // 7) Ruby red LED taillights along rear edge
+        val lampY = deckY + rearFaceH * 0.14f
+        val lampH = (rearFaceH * 0.34f).coerceAtLeast(h * 0.032f)
+        val lampW = rearHalf * 0.44f
+        for (side in floatArrayOf(-1f, 1f)) {
+            val lx = if (side < 0) cx - rearHalf * 0.92f else cx + rearHalf * 0.92f - lampW
+            drawRoundRect(
+                color = Color(0xFFE5192B),
+                topLeft = Offset(lx, lampY),
+                size = androidx.compose.ui.geometry.Size(lampW, lampH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f, 4f),
+            )
+            // Subtle taillight glow halo
+            val glowC = Offset(lx + lampW * 0.5f, lampY + lampH * 0.5f)
+            drawCircle(
+                Brush.radialGradient(0f to Color(0x70FF2233), 1f to Color.Transparent, center = glowC, radius = lampW * 0.85f),
+                lampW * 0.85f,
+                glowC,
+            )
+        }
+        // Full-width LED light bar for Honda HR-V
+        if (carModel == CarModel.HONDA_HRV) {
+            drawLine(
+                color = Color(0xFFE5192B),
+                start = Offset(cx - rearHalf * 0.82f, lampY + lampH * 0.45f),
+                end = Offset(cx + rearHalf * 0.82f, lampY + lampH * 0.45f),
+                strokeWidth = lampH * 0.45f,
+            )
+        }
+
+        // 8) Crisp outer contour so white cars pop cleanly on daylight white/blue roads
+        drawPath(bodyPath, outline.copy(alpha = 0.65f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f))
     }
 }

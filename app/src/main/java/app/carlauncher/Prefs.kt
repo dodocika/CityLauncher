@@ -25,6 +25,59 @@ val PRESETS = listOf(
 fun Context.inAppLanguage(): Context =
     createConfigurationContext(resources.configuration.apply { setLocale(Locale.forLanguageTag(Prefs(this@inAppLanguage).language)) })
 
+enum class ThemeMode(val id: String) {
+    AUTO("auto"),
+    LIGHT("light"),
+    DARK("dark");
+
+    fun next(): ThemeMode = when (this) {
+        AUTO -> LIGHT
+        LIGHT -> DARK
+        DARK -> AUTO
+    }
+
+    companion object {
+        fun fromId(id: String?): ThemeMode = entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
+enum class MapLayout(val id: String) {
+    NORMAL("normal"),
+    LEFT_RUDDER("left_rudder"),
+    RIGHT_RUDDER("right_rudder");
+
+    companion object {
+        fun fromId(id: String?): MapLayout = entries.firstOrNull { it.id == id } ?: NORMAL
+    }
+}
+
+enum class NightSky(val id: String) {
+    CITY_LIGHTS("city"),
+    STARRY_SKY("stars");
+
+    companion object {
+        fun fromId(id: String?): NightSky = entries.firstOrNull { it.id == id } ?: CITY_LIGHTS
+    }
+}
+
+enum class CarSceneStyle(val id: String) {
+    LIVING("living"),
+    CLASSIC("classic");
+
+    companion object {
+        fun fromId(id: String?): CarSceneStyle = entries.firstOrNull { it.id == id } ?: LIVING
+    }
+}
+
+enum class MapDisplayMode(val id: String) {
+    IN_APP("in_app"),
+    GOOGLE_MAPS_PIP("gmaps_pip");
+
+    companion object {
+        fun fromId(id: String?): MapDisplayMode = entries.firstOrNull { it.id == id } ?: IN_APP
+    }
+}
+
 /** Everything the launcher remembers, except trips. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
@@ -56,6 +109,96 @@ class Prefs(context: Context) {
         sp.edit { putBoolean("keep_route", keep) }
     }
 
+    /** Selected car brand & model in My Car garage. */
+    var carModel by mutableStateOf(CarModel.fromId(sp.getString("car_model", CarModel.HONDA_CITY.id)))
+        private set
+
+    fun chooseCarModel(model: CarModel) {
+        carModel = model
+        sp.edit { putString("car_model", model.id) }
+    }
+
+    /** Selected car body paint color in My Car garage. */
+    var carPaint by mutableStateOf(CarPaint.fromId(sp.getString("car_paint", CarPaint.WHITE.id)))
+        private set
+
+    fun chooseCarPaint(paint: CarPaint) {
+        carPaint = paint
+        sp.edit { putString("car_paint", paint.id) }
+    }
+
+    /** Rear 3D highway chase view or 3/4 rolling front view. */
+    var carView by mutableStateOf(CarView.fromId(sp.getString("car_view", CarView.REAR_ROAD.id)))
+        private set
+
+    fun chooseCarView(view: CarView) {
+        carView = view
+        sp.edit { putString("car_view", view.id) }
+    }
+
+    /** Unified theme mode controlling screen UI, map style, and navigation route together. */
+    var themeMode by mutableStateOf(ThemeMode.fromId(sp.getString("theme_mode", ThemeMode.AUTO.id)))
+        private set
+
+    fun chooseThemeMode(mode: ThemeMode) {
+        themeMode = mode
+        sp.edit { putString("theme_mode", mode.id) }
+    }
+
+    /** Home screen map panel mode: built-in 3D car map or Google Maps PIP dock. */
+    var mapDisplay by mutableStateOf(MapDisplayMode.fromId(sp.getString("map_display", MapDisplayMode.IN_APP.id)))
+        private set
+
+    fun chooseMapDisplay(mode: MapDisplayMode) {
+        mapDisplay = mode
+        sp.edit { putString("map_display", mode.id) }
+    }
+
+    /** Dashboard layout matched to normal view or TQ10 Left/Right Rudder Google Maps PIP window. */
+    var mapLayout by mutableStateOf(MapLayout.fromId(sp.getString("map_layout", MapLayout.NORMAL.id)))
+        private set
+
+    fun chooseMapLayout(layout: MapLayout) {
+        mapLayout = layout
+        sp.edit { putString("map_layout", layout.id) }
+    }
+
+    /** Driving card background style: living real-time sky/weather or classic studio neon highway. */
+    var carScene by mutableStateOf(CarSceneStyle.fromId(sp.getString("car_scene", CarSceneStyle.LIVING.id)))
+        private set
+
+    fun chooseCarScene(style: CarSceneStyle) {
+        carScene = style
+        sp.edit { putString("car_scene", style.id) }
+    }
+
+    /** Night sky style for the animated driving stage: glowing city skyline or starry night sky. */
+    var nightSky by mutableStateOf(NightSky.fromId(sp.getString("night_sky", NightSky.CITY_LIGHTS.id)))
+        private set
+
+    fun chooseNightSky(sky: NightSky) {
+        nightSky = sky
+        sp.edit { putString("night_sky", sky.id) }
+    }
+
+    /** 3D tilted driving perspective with extruded buildings (true) or flat 2D overview (false). */
+    var map3d by mutableStateOf(sp.getBoolean("map_3d", true))
+        private set
+
+    fun chooseMap3d(on: Boolean) {
+        map3d = on
+        sp.edit { putBoolean("map_3d", on) }
+    }
+
+    /** Navigation marker on the map: Honda City car (true) or classic arrow (false). */
+    var mapCarIcon by mutableStateOf(sp.getBoolean("map_car_icon", true))
+        private set
+
+    fun chooseMapCarIcon(car: Boolean) {
+        mapCarIcon = car
+        sp.edit { putBoolean("map_car_icon", car) }
+    }
+
     var language: String
         get() = sp.getString("lang", "th")!!
         set(v) = sp.edit(commit = true) { putString("lang", v) } // the activity restarts right after
@@ -63,6 +206,19 @@ class Prefs(context: Context) {
     /** Component chosen for a dock button, or null for the built-in guess. */
     fun slot(id: String): String? = sp.getString("slot_$id", null)
     fun setSlot(id: String, component: String?) = sp.edit { putString("slot_$id", component) }
+
+    /** Automatically check & download newer CityLauncher APKs from GitHub Releases in the background. */
+    var autoUpdate by mutableStateOf(sp.getBoolean("auto_update", true))
+        private set
+
+    fun chooseAutoUpdate(on: Boolean) {
+        autoUpdate = on
+        sp.edit { putBoolean("auto_update", on) }
+    }
+
+    var lastUpdateCheckMs: Long
+        get() = sp.getLong("last_update_check_ms", 0L)
+        set(v) = sp.edit { putLong("last_update_check_ms", v) }
 
     var askedLocation: Boolean
         get() = sp.getBoolean("asked_location", false)

@@ -1,0 +1,268 @@
+package app.carlauncher
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
+import android.service.notification.StatusBarNotification
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.RemoteViews
+import android.widget.TextView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+
+/** Live turn-by-turn guidance extracted from Google Maps' ongoing navigation notification. */
+data class NavInfo(
+    val primary: String,
+    val secondary: String?,
+    val eta: String?,
+    val routeRef: String?,
+    val roadNames: List<String> = emptyList(),
+    val icon: ImageBitmap?,
+    val tintIcon: Boolean,
+    val openIntent: PendingIntent?,
+)
+
+/** Shared reactive state updated by [MediaAccess] whenever Google Maps posts or clears navigation guidance. */
+object NavState {
+    private val main = Handler(Looper.getMainLooper())
+    var current by mutableStateOf<NavInfo?>(null)
+        private set
+
+    fun update(info: NavInfo?) {
+        if (Looper.myLooper() == Looper.getMainLooper()) current = info
+        else main.post { current = info }
+    }
+}
+
+val NAV_PACKAGES = setOf(
+    "com.google.android.apps.maps",
+    "com.waze",
+)
+
+private val IGNORED_NAV_LABELS = setOf(
+    "ออกจากการนำทาง", "ออก", "ปิดเสียง", "เปิดเสียง", "หยุด",
+    "exit navigation", "exit", "mute", "unmute", "stop", "google maps", "maps", "waze",
+)
+
+/** Extracts highway number (e.g. "21", "2016", "ลย.3011") from navigation text for single-road blue highlighting. */
+fun extractRouteRef(vararg lines: String?): String? {
+    val joined = lines.filterNotNull().joinToString(" ")
+    val patterns = listOf(
+        Regex("""(?:ถนนหมายเลข|ทางหลวงหมายเลข|ทางหลวงชนบท|ทางหลวง|ทล\.?|Highway|Route|Hwy\.?)\s*([ก-ฮ]{1,3}\.?\s*\d{3,4}|\d{1,4})""", RegexOption.IGNORE_CASE),
+        Regex("""(?:อยู่บน|เข้าสู่|ถึง|on|onto)\s+(\d{1,4})(?:\s|$)""", RegexOption.IGNORE_CASE),
+    )
+    for (p in patterns) {
+        p.find(joined)?.groupValues?.getOrNull(1)?.replace(" ", "")?.let { return it }
+    }
+    return null
+}
+
+/** Extracts candidate street names (e.g. "ถนนสุขุมวิท" / "ถ.สุขุมวิท") when no highway number is present. */
+fun extractRoadNames(vararg lines: String?): List<String> {
+    val joined = lines.filterNotNull().joinToString(" ")
+    val thai = Regex("""(?:ถนน|ถ\.|ซอย|ซ\.|ทางด่วน|ทางพิเศษ|สะพาน)\s*[^\n,·•()/]{2,40}""")
+    val eng = Regex("""[A-Z][A-Za-z0-9'\- ]{1,30}\s+(?:Rd\.?|Road|St\.?|Street|Ave\.?|Avenue|Soi|Blvd\.?|Expressway|Bridge)""")
+    val raw = thai.find(joined)?.value ?: eng.find(joined)?.value ?: return emptyList()
+    val cleaned = raw
+        .replace(Regex("""\s+(?:เพื่อ|ไปยัง|มุ่งหน้า|ไปทาง|towards|toward|to)\b.*$""", RegexOption.IGNORE_CASE), "")
+        .trim()
+        .replace(Regex("""\s+"""), " ")
+    if (cleaned.length < 4) return emptyList()
+
+    val out = linkedSetOf(cleaned)
+    when {
+        cleaned.startsWith("ถ.") -> {
+            val rest = cleaned.removePrefix("ถ.").trim()
+            if (rest.length >= 2) {
+                out += "ถนน$rest"
+                out += "ถนน $rest"
+                out += "ถ.$rest"
+            }
+        }
+        cleaned.startsWith("ถนน") -> {
+            val rest = cleaned.removePrefix("ถนน").trim()
+            if (rest.length >= 2) {
+                out += "ถนน$rest"
+                out += "ถ.$rest"
+            }
+        }
+        cleaned.startsWith("ซ.") -> {
+            val rest = cleaned.removePrefix("ซ.").trim()
+            if (rest.length >= 2) {
+                out += "ซอย$rest"
+                out += "ซอย $rest"
+                out += "ซ.$rest"
+            }
+        }
+        cleaned.startsWith("ซอย") -> {
+            val rest = cleaned.removePrefix("ซอย").trim()
+            if (rest.length >= 2) {
+                out += "ซอย$rest"
+                out += "ซ.$rest"
+            }
+        }
+    }
+    return out.toList()
+}
+
+/** Cleanly classifies raw text lines from a navigation notification into (primary, secondary, eta). */
+fun parseNavLines(rawLines: List<String>, actionTitles: Set<String> = emptySet()): Triple<String, String?, String?>? {
+    val skip = actionTitles.map { it.trim().lowercase() }.toSet() + IGNORED_NAV_LABELS
+    val lines = rawLines
+        .flatMap { it.split('\n') }
+        .map { it.trim().replace(Regex("\\s+"), " ") }
+        .filter { it.isNotEmpty() && it.lowercase() !in skip }
+        .fold(mutableListOf<String>()) { acc, line ->
+            if (acc.none { it.equals(line, ignoreCase = true) }) acc.add(line)
+            acc
+        }
+    if (lines.isEmpty()) return null
+
+    fun looksLikeEta(s: String): Boolean {
+        val low = s.lowercase()
+        val hasDot = "·" in s || "•" in s || " - " in s
+        val hasTime = listOf("นาที", "ชม.", "min", "hr", "eta", "น.").any { it in low }
+        val hasDist = listOf("กม.", "km", "mi").any { it in low }
+        return (hasDot && (hasTime || hasDist)) || (hasTime && hasDist)
+    }
+
+    val eta = lines.lastOrNull { looksLikeEta(it) }
+    val body = if (eta != null && lines.size > 1) lines.filterNot { it === eta } else lines
+    val primary = body.firstOrNull() ?: return null
+    val secondary = body.getOrNull(1)
+    return Triple(primary, secondary, eta?.takeIf { it != primary && it != secondary })
+}
+
+/** Extracts turn-by-turn [NavInfo] from an ongoing navigation notification, prioritizing the expanded bigContentView maneuver arrow. */
+fun extractNavInfo(context: Context, sbn: StatusBarNotification): NavInfo? {
+    if (sbn.packageName !in NAV_PACKAGES) return null
+    val n = sbn.notification ?: return null
+    val ongoing = sbn.isOngoing || (n.flags and Notification.FLAG_ONGOING_EVENT) != 0 || n.category == Notification.CATEGORY_NAVIGATION
+    if (!ongoing) return null
+
+    val actionTitles = n.actions?.mapNotNull { it.title?.toString() }?.toSet().orEmpty()
+    val texts = mutableListOf<String>()
+    var turnBitmap: Bitmap? = null
+
+    // 1) Inspect RemoteViews first (bigContentView has the richest turn maneuver arrow & instruction lines)
+    @Suppress("DEPRECATION")
+    val rvList = listOfNotNull(n.bigContentView, n.contentView)
+    if (rvList.isNotEmpty()) {
+        val pkgCtx = runCatching { context.createPackageContext(sbn.packageName, 0) }.getOrDefault(context)
+        for (rv in rvList) {
+            val (rvTexts, rvBmp) = inspectRemoteViews(pkgCtx, rv)
+            rvTexts.forEach { if (it !in texts) texts.add(it) }
+            if (turnBitmap == null && rvBmp != null) turnBitmap = rvBmp
+        }
+    }
+
+    // 2) Complement with standard Notification.extras & largeIcon
+    val extras = n.extras
+    if (extras != null) {
+        for (key in listOf(
+            Notification.EXTRA_TITLE_BIG,
+            Notification.EXTRA_TITLE,
+            Notification.EXTRA_TEXT,
+            Notification.EXTRA_BIG_TEXT,
+            Notification.EXTRA_SUB_TEXT,
+            Notification.EXTRA_INFO_TEXT,
+        )) {
+            extras.getCharSequence(key)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                if (it !in texts) texts.add(it)
+            }
+        }
+    }
+    if (turnBitmap == null) {
+        turnBitmap = runCatching { n.getLargeIcon()?.loadDrawable(context)?.toSafeBitmap() }.getOrNull()
+    }
+
+    val parsed = parseNavLines(texts, actionTitles) ?: return null
+    val routeRef = extractRouteRef(parsed.first, parsed.second)
+    val roadNames = if (routeRef == null) extractRoadNames(parsed.first, parsed.second) else emptyList()
+    val tint = turnBitmap?.hasTransparentCorners() == true
+    return NavInfo(
+        primary = parsed.first,
+        secondary = parsed.second,
+        eta = parsed.third,
+        routeRef = routeRef,
+        roadNames = roadNames,
+        icon = turnBitmap?.asImageBitmap(),
+        tintIcon = tint,
+        openIntent = n.contentIntent,
+    )
+}
+
+private fun Bitmap.hasTransparentCorners(): Boolean {
+    if (width < 4 || height < 4) return false
+    val corners = intArrayOf(
+        getPixel(0, 0),
+        getPixel(width - 1, 0),
+        getPixel(0, height - 1),
+        getPixel(width - 1, height - 1),
+    )
+    return corners.all { (it ushr 24) < 30 }
+}
+
+private fun inspectRemoteViews(context: Context, rv: RemoteViews): Pair<List<String>, Bitmap?> {
+    val texts = mutableListOf<String>()
+    var bestBmp: Bitmap? = null
+    var bestArea = 0
+    runCatching {
+        val root = rv.apply(context, FrameLayout(context))
+        walkViews(root, texts) { bmp ->
+            val area = bmp.width * bmp.height
+            if (area > bestArea) {
+                bestArea = area
+                bestBmp = bmp
+            }
+        }
+    }
+    return texts to bestBmp
+}
+
+private fun walkViews(v: View, texts: MutableList<String>, onBitmap: (Bitmap) -> Unit) {
+    if (v.visibility != View.VISIBLE) return
+    when (v) {
+        is TextView -> {
+            val t = v.text?.toString()?.trim()
+            if (!t.isNullOrEmpty() && !v.isClickable) texts.add(t)
+        }
+        is ImageView -> {
+            v.drawable?.let { d ->
+                val w = d.intrinsicWidth
+                val h = d.intrinsicHeight
+                if (w >= 28 && h >= 28 && w <= 512 && h <= 512) {
+                    d.toSafeBitmap()?.let(onBitmap)
+                }
+            }
+        }
+        is ViewGroup -> {
+            for (i in 0 until v.childCount) walkViews(v.getChildAt(i), texts, onBitmap)
+        }
+    }
+}
+
+private fun Drawable.toSafeBitmap(): Bitmap? = runCatching {
+    if (this is BitmapDrawable && bitmap != null && !bitmap.isRecycled) {
+        return@runCatching bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    }
+    val w = intrinsicWidth.coerceIn(48, 192)
+    val h = intrinsicHeight.coerceIn(48, 192)
+    Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+        val canvas = Canvas(bmp)
+        setBounds(0, 0, w, h)
+        draw(canvas)
+    }
+}.getOrNull()

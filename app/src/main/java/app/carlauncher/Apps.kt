@@ -1,9 +1,11 @@
 package app.carlauncher
 
+import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
@@ -23,13 +25,14 @@ data class AppEntry(val label: String, val component: String, val icon: ImageBit
 data class Slot(val id: String, val name: String?, val nameRes: Int, val packages: List<String>, val labels: List<String>)
 
 val SPOTIFY = Slot("spotify", "Spotify", 0, listOf("com.spotify.music"), listOf("spotify"))
+val YT_MUSIC = Slot("ytmusic", "YT Music", 0, listOf("com.google.android.apps.youtube.music", "com.vanced.android.apps.youtube.music", "app.revanced.android.apps.youtube.music"), listOf("yt music", "youtube music"))
 val YOUTUBE = Slot("youtube", "YouTube", 0, listOf("com.google.android.youtube"), listOf("youtube"))
 val PHONE_LINK = Slot("link", "Phone Link", 0, emptyList(), listOf("phone link", "phonelink"))
 val CAMERA_360 = Slot("avm", null, R.string.avm, emptyList(), listOf("avm", "360"))
 val PHONE = Slot("phone", null, R.string.phone, emptyList(), listOf("bt phone", "bluetooth phone", "bluetooth", "phone", "โทรศัพท์", "บลูทูธ"))
 val RADIO = Slot("radio", null, R.string.radio, emptyList(), listOf("radio", "fm radio", "fm", "วิทยุ"))
 val UNIT_SETTINGS = Slot("unit", null, R.string.unit_settings, emptyList(), listOf("car settings", "settings", "การตั้งค่า", "ตั้งค่า"))
-val SLOTS = listOf(SPOTIFY, YOUTUBE, PHONE_LINK, CAMERA_360, PHONE, RADIO, UNIT_SETTINGS)
+val SLOTS = listOf(YT_MUSIC, YOUTUBE, PHONE_LINK, CAMERA_360, PHONE, RADIO, UNIT_SETTINGS)
 
 /** The user's pick wins, then package, then an exact name. No looser guess: "Phone Link" is not the phone. */
 fun resolve(slot: Slot, chosen: String?, apps: List<AppEntry>): AppEntry? {
@@ -74,6 +77,40 @@ fun Context.openAndroidSettings() = tryStart(Intent(Settings.ACTION_SETTINGS))
 fun Context.openMaps() {
     val maps = packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
     tryStart(maps ?: Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=")))
+}
+
+/**
+ * Experimental: asks Android to open Google Maps inside [bounds] as a freeform window.
+ * Works on head units that allow freeform windows; falls back cleanly to standard launch otherwise.
+ */
+fun Context.openMapsInBounds(bounds: Rect) {
+    if (bounds.isEmpty) return openMaps()
+    fun mapsIntent() = (packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
+        ?: Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="))).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+    }
+    // 1) Try with WINDOWING_MODE_FREEFORM (5) + launchBounds
+    val freeform = ActivityOptions.makeBasic().setLaunchBounds(bounds)
+    val setMode = runCatching {
+        ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+            .invoke(freeform, 5)
+        true
+    }.getOrDefault(false)
+    if (setMode) {
+        try {
+            startActivity(mapsIntent(), freeform.toBundle())
+            return
+        } catch (_: Exception) {
+        }
+    }
+    // 2) Fallback: public SDK launchBounds only
+    try {
+        startActivity(mapsIntent(), ActivityOptions.makeBasic().setLaunchBounds(bounds).toBundle())
+        return
+    } catch (_: Exception) {
+    }
+    // 3) Final fallback: normal full-screen launch
+    openMaps()
 }
 
 fun Context.tryStart(vararg options: Intent) {

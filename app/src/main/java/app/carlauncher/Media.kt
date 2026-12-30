@@ -10,6 +10,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,8 +18,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
-/** Empty on purpose: Android ties "who may read media sessions" to this service. It reads no notifications. */
-class MediaAccess : NotificationListenerService()
+/** Reads active media sessions and live turn-by-turn guidance from Google Maps navigation notifications. */
+class MediaAccess : NotificationListenerService() {
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        syncNav()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null || sbn.packageName !in NAV_PACKAGES) return
+        val info = extractNavInfo(this, sbn)
+        if (info != null) NavState.update(info) else syncNav()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn == null || sbn.packageName !in NAV_PACKAGES) return
+        syncNav()
+    }
+
+    private fun syncNav() {
+        val active = runCatching { activeNotifications }.getOrNull().orEmpty()
+        val found = active.firstNotNullOfOrNull { extractNavInfo(this, it) }
+        NavState.update(found)
+    }
+}
 
 /** [title] is null when a player is running but names neither the song nor itself. */
 data class NowPlaying(val title: String?, val artist: String, val art: ImageBitmap?, val playing: Boolean)

@@ -173,6 +173,8 @@ private fun SpeedChart(points: List<Point>, selected: Int, modifier: Modifier, o
     val span = (points.last().t - start).coerceAtLeast(1)
     val top = maxOf(145f, points.maxOf { it.kmh } + 15) // room for the 120 label
     fun pick(x: Float, width: Int) = onSelect(indexAt(points, x / width))
+    val gridColor = if (LocalPalette.current.dark) Color(0x22FFFFFF) else Color(0x22141821)
+    val cursorColor = Ink
     Box(modifier) {
         listOf(60, 90, 120).forEach { v ->
             BoxWithConstraints(Modifier.fillMaxSize()) { Txt("$v", 24, Dim, Modifier.padding(start = 16.dp).offset(y = maxHeight * (1 - v / top) - 34.dp)) }
@@ -183,7 +185,7 @@ private fun SpeedChart(points: List<Point>, selected: Int, modifier: Modifier, o
                 .pointerInput(points) { detectHorizontalDragGestures { c, _ -> pick(c.position.x, size.width) } },
         ) {
             fun at(p: Point) = Offset((p.t - start).toFloat() / span * size.width, size.height * (1 - p.kmh / top))
-            for (v in listOf(60, 90, 120)) { val y = size.height * (1 - v / top); drawLine(Color(0x22FFFFFF), Offset(0f, y), Offset(size.width, y), 2f) }
+            for (v in listOf(60, 90, 120)) { val y = size.height * (1 - v / top); drawLine(gridColor, Offset(0f, y), Offset(size.width, y), 2f) }
             // one path per run of the same colour; a gap in the signal stays a gap in the line
             var path = Path(); var color = speedColor(points[0].kmh)
             points.forEachIndexed { i, p ->
@@ -198,8 +200,8 @@ private fun SpeedChart(points: List<Point>, selected: Int, modifier: Modifier, o
                 }
             }
             val s = at(points[selected])
-            drawLine(Color.White, Offset(s.x, 0f), Offset(s.x, size.height), 3f)
-            drawCircle(Color.White, 12f, s); drawCircle(speedColor(points[selected].kmh), 8f, s)
+            drawLine(cursorColor, Offset(s.x, 0f), Offset(s.x, size.height), 3f)
+            drawCircle(cursorColor, 12f, s); drawCircle(speedColor(points[selected].kmh), 8f, s)
         }
     }
 }

@@ -74,7 +74,7 @@ fun Context.saveToDownloads(name: String, type: String, write: (OutputStream) ->
         file.outputStream().use(write)
         return file.path
     }
-    val folder = Environment.DIRECTORY_DOWNLOADS + "/CarLauncher"
+    val folder = Environment.DIRECTORY_DOWNLOADS + "/CityLauncher"
     val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, name)
         put(MediaStore.Downloads.MIME_TYPE, type)

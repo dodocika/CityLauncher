@@ -7,15 +7,15 @@ plugins {
 android {
     namespace = "app.carlauncher"
     compileSdk = 36
-    buildToolsVersion = "36.0.0"
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "app.carlauncher"
+        applicationId = "app.carlauncher.city"
         minSdk = 28 // head units often report a newer Android than they run
         targetSdk = 33
         // raise both for every APK that goes to the car: Settings shows the number
-        versionCode = 14
-        versionName = "0.7.7"
+        versionCode = 33
+        versionName = "0.7.25-city"
         // x86_64 is only for the emulator, kept in so the tested APK is the shipped one
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
@@ -38,7 +38,11 @@ android {
     lint { disable += setOf("ExpiredTargetSdkVersion", "OldTargetApi") } // not a Play Store app
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.12.01"))

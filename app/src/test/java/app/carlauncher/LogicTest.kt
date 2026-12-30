@@ -2,6 +2,7 @@ package app.carlauncher
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
@@ -55,5 +56,172 @@ class LogicTest {
         assertEquals(R.string.wx_clear_night, weatherText(1, false))
         assertEquals(R.string.wx_rain, weatherText(61, true))
         assertEquals(R.string.wx_storm, weatherText(95, true))
+    }
+
+    @Test fun weatherParsesHumidityAndYtMusicSlot() {
+        val w = parseWeather("""{"current":{"temperature_2m":31.4,"relative_humidity_2m":68.2,"weather_code":2,"is_day":1}}""")
+        assertEquals(31, w.celsius)
+        assertEquals(68, w.humidity)
+        assertEquals(R.string.wx_cloudy, w.textRes)
+
+        val ytm = app("YT Music", "com.google.android.apps.youtube.music")
+        assertEquals(ytm, resolve(YT_MUSIC, null, listOf(ytm)))
+        assertEquals(CarView.REAR_ROAD, CarView.fromId(null))
+        assertEquals(CarView.FRONT_ROLLING, CarView.fromId("front"))
+    }
+
+    @Test fun thaiPlaceNamesAreCleanedAndFormatted() {
+        val phrae = parseNominatimPlace("""{"address":{"village":"ตำบลเหมืองหม้อ","county":"อำเภอเมืองแพร่","state":"จังหวัดแพร่"}}""")
+        assertEquals(Place("เหมืองหม้อ", "เหมืองหม้อ · เมืองแพร่"), phrae)
+
+        val loei = parseBigDataCloudPlace("""{"locality":"ตำบลกุดป่อง","city":"อำเภอเมืองเลย","principalSubdivision":"จังหวัดเลย"}""")
+        assertEquals(Place("กุดป่อง", "กุดป่อง · เมืองเลย"), loei)
+
+        val provinceOnly = parseBigDataCloudPlace("""{"locality":"","city":"","principalSubdivision":"จังหวัดแพร่"}""")
+        assertEquals(Place("แพร่", "แพร่"), provinceOnly)
+
+        val dedup = buildPlace("เมืองเลย", "อำเภอเมืองเลย", "จังหวัดเลย")
+        assertEquals(Place("เมืองเลย", "เมืองเลย · เลย"), dedup)
+    }
+
+    @Test fun dashboardDateFormatsThaiBuddhistEraAndEnglish() {
+        val cal = java.util.GregorianCalendar(2026, java.util.Calendar.DECEMBER, 29, 8, 44)
+        assertEquals("วันอังคารที่ 29 ธ.ค. 2569", formatDashboardDate(cal.time, java.util.Locale.forLanguageTag("th")))
+        assertEquals("Tuesday, 29 Dec 2026", formatDashboardDate(cal.time, java.util.Locale.US))
+    }
+
+    @Test fun metarWeatherParsesPhraeFog() {
+        val json = """[{"icaoId":"VTCP","lat":18.132,"lon":100.165,"temp":17,"dewp":16,"visib":0.43,"wxString":"FG","clouds":[{"cover":"OVX","base":200}]}]"""
+        val w = parseMetarWeather(json, 18.173, 100.165, day = true)
+        assertEquals(17, w?.celsius)
+        assertEquals(R.string.wx_fog, w?.textRes)
+        assertEquals(94, w?.humidity)
+    }
+
+    @Test fun navLinesParseThaiGoogleMaps() {
+        val p1 = parseNavLines(listOf("250 ม.", "เลี้ยวขวาเข้าสู่ ถนนยันตรกิจโกศล", "15 นาที · 8.4 กม. · 14:45 น.", "ออกจากการนำทาง"))
+        assertEquals(Triple("250 ม.", "เลี้ยวขวาเข้าสู่ ถนนยันตรกิจโกศล", "15 นาที · 8.4 กม. · 14:45 น."), p1)
+
+        val p2 = parseNavLines(listOf("มุ่งหน้าทางตะวันตกเฉียงเหนือ", "10 นาที · 5.2 กม. · 14:40 น."))
+        assertEquals(Triple("มุ่งหน้าทางตะวันตกเฉียงเหนือ", null, "10 นาที · 5.2 กม. · 14:40 น."), p2)
+
+        assertEquals("21", extractRouteRef("13 กม.", "อยู่บน ถนนหมายเลข 21"))
+        assertEquals("2016", extractRouteRef("9.9 กม.", "ถนนหมายเลข 2016"))
+        assertEquals("2002", extractRouteRef("อีก 13 กม. ถึง 2002"))
+        assertEquals(null, extractRouteRef("250 ม.", "เลี้ยวขวาเข้าสู่ ถนนยันตรกิจโกศล"))
+        assertTrue("ถนนยันตรกิจโกศล" in extractRoadNames("250 ม.", "เลี้ยวขวาเข้าสู่ ถนนยันตรกิจโกศล"))
+        assertTrue("ถนนสุขุมวิท" in extractRoadNames("300 ม.", "เลี้ยวซ้ายเข้าสู่ ถ.สุขุมวิท"))
+        assertTrue(extractRoadNames("200 ม.", "เลี้ยวซ้าย").isEmpty())
+    }
+
+    @Test fun traceForwardRoadFollowsSingleLineWithoutBranching() {
+        // Straight north road split across two tiles + two side branches going east and west
+        val seg1 = RoadSeg(listOf(GeoPt(17.3000, 101.7000), GeoPt(17.3050, 101.7000)), rank = 2)
+        val seg2 = RoadSeg(listOf(GeoPt(17.3050, 101.7000), GeoPt(17.3100, 101.7000)), rank = 2)
+        val branchEast = RoadSeg(listOf(GeoPt(17.3050, 101.7000), GeoPt(17.3050, 101.7060)), rank = 2)
+        val branchWest = RoadSeg(listOf(GeoPt(17.3050, 101.7000), GeoPt(17.3050, 101.6940)), rank = 2)
+
+        val path = traceForwardRoad(GeoPt(17.3010, 101.7000), headingDeg = 0.0, listOf(seg1, seg2, branchEast, branchWest))
+        assertTrue(path.size >= 3)
+        // Starts right at the car (~17.3010) and continues north to 17.3100 without touching east/west branches
+        assertEquals(17.3010, path.first().lat, 0.0002)
+        assertEquals(17.3100, path.last().lat, 0.0002)
+        assertTrue(path.all { kotlin.math.abs(it.lon - 101.7000) < 0.0003 })
+    }
+
+    @Test fun autoDaylightMatchesThailandSun() {
+        val tz = java.util.TimeZone.getTimeZone("Asia/Bangkok")
+        val noon = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 29, 12, 0, 0) }.timeInMillis
+        val lateAfternoon = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 29, 17, 10, 0) }.timeInMillis
+        val night = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 29, 19, 30, 0) }.timeInMillis
+        // Wang Saphung, Loei
+        assertTrue(isDaylightNow(17.30, 101.77, noon, tz))
+        assertTrue(isDaylightNow(17.30, 101.77, lateAfternoon, tz))
+        assertEquals(false, isDaylightNow(17.30, 101.77, night, tz))
+        // Fallback without GPS
+        assertTrue(isDaylightNow(null, null, noon, tz))
+        assertEquals(false, isDaylightNow(null, null, night, tz))
+    }
+
+    @Test fun garageCatalogAndPaintShaderWorkCleanly() {
+        assertTrue(CarModel.byBrand(CarBrand.HONDA).size >= 4)
+        assertTrue(CarModel.byBrand(CarBrand.TOYOTA).size >= 4)
+        assertEquals(CarModel.HONDA_CITY, CarModel.fromId("unknown"))
+        assertEquals(CarPaint.WHITE, CarPaint.fromId(null))
+
+        // White pixel inside mask becomes red; pixel outside mask (e.g. dark window/trim) stays untouched
+        val pixels = intArrayOf(0xFFF2F2F2.toInt(), 0xFF282C34.toInt())
+        val mask = intArrayOf(0xFFFFFFFF.toInt(), 0xFF000000.toInt())
+        recolorCarPixels(pixels, mask, 0xD61E2A)
+        val r0 = (pixels[0] ushr 16) and 0xFF
+        val b0 = pixels[0] and 0xFF
+        assertTrue(r0 > 180 && b0 < 90)
+        assertEquals(0xFF282C34.toInt(), pixels[1])
+
+        assertEquals(MapLayout.LEFT_RUDDER, MapLayout.fromId("left_rudder"))
+        assertEquals(MapLayout.RIGHT_RUDDER, MapLayout.fromId("right_rudder"))
+        assertEquals(MapLayout.NORMAL, MapLayout.fromId(null))
+        assertEquals(NightSky.STARRY_SKY, NightSky.fromId("stars"))
+        assertEquals(NightSky.CITY_LIGHTS, NightSky.fromId(null))
+        assertEquals(CarSceneStyle.CLASSIC, CarSceneStyle.fromId("classic"))
+        assertEquals(CarSceneStyle.LIVING, CarSceneStyle.fromId(null))
+        assertEquals(MapDisplayMode.GOOGLE_MAPS_PIP, MapDisplayMode.fromId("gmaps_pip"))
+        assertEquals(MapDisplayMode.IN_APP, MapDisplayMode.fromId(null))
+
+        // Verify wide intersection gap (35m) continues straight cleanly without stopping short
+        val a = RoadSeg(listOf(GeoPt(17.3000, 101.7000), GeoPt(17.3050, 101.7000)), rank = 2)
+        val b = RoadSeg(listOf(GeoPt(17.3053, 101.7000), GeoPt(17.3150, 101.7000)), rank = 2)
+        val bridged = traceForwardRoad(GeoPt(17.3010, 101.7000), 0.0, listOf(a, b))
+        assertEquals(17.3150, bridged.last().lat, 0.0002)
+    }
+
+    @Test fun livingSceneDayPhasesMatchThailandSun() {
+        val tz = java.util.TimeZone.getTimeZone("Asia/Bangkok")
+        fun t(h: Int, m: Int) = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 29, h, m, 0) }.timeInMillis
+        assertEquals(DayPhase.DAWN, resolveDayPhase(17.30, 101.77, t(6, 45), tz))
+        assertEquals(DayPhase.DAY, resolveDayPhase(17.30, 101.77, t(12, 0), tz))
+        assertEquals(DayPhase.SUNSET, resolveDayPhase(17.30, 101.77, t(17, 25), tz))
+        assertEquals(DayPhase.NIGHT, resolveDayPhase(17.30, 101.77, t(20, 30), tz))
+
+        assertEquals(SceneWeather.RAIN, resolveSceneWeather(Weather(26, R.string.wx_rain)))
+        assertEquals(SceneWeather.STORM, resolveSceneWeather(Weather(25, R.string.wx_storm)))
+        assertEquals(SceneWeather.FOG, resolveSceneWeather(Weather(20, R.string.wx_fog)))
+        assertTrue(stormLightningIntensity(4.16f) > 0.5f)
+        assertEquals(0f, stormLightningIntensity(1.0f), 0.001f)
+    }
+
+    @Test fun autoUpdaterComparesVersionsAndParsesGitHubRelease() {
+        assertTrue(isNewerVersion("v0.7.25-city", "0.7.24-city"))
+        assertTrue(isNewerVersion("0.8.0-city", "0.7.25-city"))
+        assertTrue(isNewerVersion("1.0.0", "0.9.99-city"))
+        assertEquals(false, isNewerVersion("v0.7.25-city", "0.7.25-city"))
+        assertEquals(false, isNewerVersion("v0.7.24-city", "0.7.25-city"))
+        assertEquals(false, isNewerVersion("", "0.7.25-city"))
+
+        assertTrue(isTrustedReleaseUrl("https://github.com/dodocika/CityLauncher/releases/download/v0.7.25-city/CityLauncher-0.7.25-city.apk"))
+        assertTrue(isTrustedReleaseUrl("https://objects.githubusercontent.com/github-production-release-asset-2e65be/test.apk"))
+        assertEquals(false, isTrustedReleaseUrl("http://github.com/dodocika/CityLauncher/releases/download/v1/app.apk"))
+        assertEquals(false, isTrustedReleaseUrl("https://evil.example.com/CityLauncher.apk"))
+
+        val releaseJson = """
+            {
+              "tag_name": "v0.7.26-city",
+              "draft": false,
+              "prerelease": false,
+              "body": "Bug fixes and improvements",
+              "assets": [
+                {"name": "source.zip", "size": 2400000, "browser_download_url": "https://github.com/dodocika/CityLauncher/releases/download/v0.7.26-city/source.zip"},
+                {"name": "CityLauncher-0.7.26-city.apk", "size": 16200000, "browser_download_url": "https://github.com/dodocika/CityLauncher/releases/download/v0.7.26-city/CityLauncher-0.7.26-city.apk"}
+              ]
+            }
+        """.trimIndent()
+        val parsed = parseLatestRelease(releaseJson)
+        assertEquals("v0.7.26-city", parsed?.tag)
+        assertEquals("0.7.26-city", parsed?.versionName)
+        assertEquals(16200000L, parsed?.sizeBytes)
+        assertEquals("https://github.com/dodocika/CityLauncher/releases/download/v0.7.26-city/CityLauncher-0.7.26-city.apk", parsed?.apkUrl)
+
+        val draftJson = """{"tag_name":"v0.7.27-city","draft":true,"prerelease":false,"assets":[{"name":"CityLauncher.apk","browser_download_url":"https://github.com/dodocika/CityLauncher/releases/download/v0.7.27-city/CityLauncher.apk"}]}"""
+        assertNull(parseLatestRelease(draftJson))
     }
 }

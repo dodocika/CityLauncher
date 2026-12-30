@@ -16,11 +16,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
+import android.graphics.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -40,189 +46,499 @@ class HomeActions(
     val settings: () -> Unit,
     val trips: () -> Unit,
     val newTrip: () -> Unit,
+    val toggleCarView: () -> Unit,
+    val cycleThemeMode: () -> Unit,
+    val refreshWeather: () -> Unit,
+    val installUpdate: () -> Unit,
+    val dismissUpdate: () -> Unit,
 )
 
 /**
- * Right-hand drive: the driver sits at the right edge of the screen, so what is read or pressed on the move is there
- * (speed, clock, 360 camera, radio, phone). The car is decoration and takes the middle.
+ * Dashboard layout: animated Honda City + speed top-left, music player bottom-left,
+ * weather + trip + clock top-right, and a maximized live 3D map taking the main right area.
  */
 @Composable
-fun Home(accent: Accent, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions) {
-    val top = if (barShown) 8.dp else 44.dp // without the bar the cards need their own margin from the screen edge
+fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarView, carScene: CarSceneStyle, mapDisplay: MapDisplayMode, mapLayout: MapLayout, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, map3d: Boolean, mapCarIcon: Boolean, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, readyUpdate: ReleaseUpdate?, act: HomeActions) {
+    val rudder = mapLayout != MapLayout.NORMAL
+    val top = if (barShown) 4.dp else if (rudder) 8.dp else 24.dp
+    val bottomGap = if (rudder) 136.dp else 172.dp // Rudder: 112dp dock + 10dp bottom + 14dp gap (clears Maps PIP bottom cleanly)
+    // re-check while parked in a tunnel or garage, when no new fixes arrive
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
+    val kmh = remember(drive.location, tick) { drive.location?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) } }
+
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.BottomStart).padding(start = 690.dp, bottom = 310.dp).width(860.dp).aspectRatio(1680f / 950f)) {
-            Image(painterResource(R.drawable.car_body), null, Modifier.fillMaxSize())
-            Image(painterResource(R.drawable.car_accent), null, Modifier.fillMaxSize(), colorFilter = ColorFilter.tint(accent.color))
+        when (mapLayout) {
+            MapLayout.NORMAL -> {
+                // Left column: Speed + Animated My Car card on top, Music player card below
+                Column(Modifier.padding(start = 40.dp, top = top, bottom = bottomGap).width(600.dp).fillMaxHeight(), Arrangement.spacedBy(18.dp)) {
+                    CarPanel(
+                        carModel = carModel,
+                        carPaint = carPaint,
+                        view = carView,
+                        sceneStyle = carScene,
+                        accent = accent,
+                        nightSky = nightSky,
+                        weather = drive.weather,
+                        location = drive.location,
+                        ready = drive.ready,
+                        kmh = kmh,
+                        onAllowLocation = act.allowLocation,
+                        onToggleView = act.toggleCarView,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                    Music(media, accent, act, compact = false)
+                }
+
+                // Right column: Weather + Trip + Clock row on top, maximized live map card below
+                Column(Modifier.padding(start = 660.dp, end = 40.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(18.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Top) {
+                        WeatherCard(drive.weather, act.refreshWeather)
+                        TripCard(trip, act)
+                        Spacer(Modifier.weight(1f))
+                        Clock(drive.place, status, barShown, Modifier.padding(top = 4.dp, end = 8.dp))
+                    }
+                    MapPanel(drive, NavState.current, accent, carModel, carPaint, mapDisplay, themeMode, mapLight, map3d, mapCarIcon, act.cycleThemeMode, act.openMaps, Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+            MapLayout.LEFT_RUDDER -> {
+                // Calibrated to TQ10 Left Rudder: Car + Music x=16..530 (clears Maps PIP x>=547), Top bar y=8..90 (clears Maps y>=101)
+                Column(Modifier.align(Alignment.TopStart).padding(start = 16.dp, top = top, bottom = bottomGap).width(514.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
+                    CarPanel(
+                        carModel = carModel,
+                        carPaint = carPaint,
+                        view = carView,
+                        sceneStyle = carScene,
+                        accent = accent,
+                        nightSky = nightSky,
+                        weather = drive.weather,
+                        location = drive.location,
+                        ready = drive.ready,
+                        kmh = kmh,
+                        onAllowLocation = act.allowLocation,
+                        onToggleView = act.toggleCarView,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                    Music(media, accent, act, compact = true)
+                }
+                Column(Modifier.padding(start = 546.dp, end = 16.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
+                    CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
+                    MapPanel(drive, NavState.current, accent, carModel, carPaint, mapDisplay, themeMode, mapLight, map3d, mapCarIcon, act.cycleThemeMode, act.openMaps, Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+            MapLayout.RIGHT_RUDDER -> {
+                // Calibrated to TQ10 Right Rudder: Maps PIP x<=1453, Car + Music x=1470..1984, Top bar y=8..90 (clears Maps y>=101)
+                Column(Modifier.padding(start = 16.dp, end = 546.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
+                    CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
+                    MapPanel(drive, NavState.current, accent, carModel, carPaint, mapDisplay, themeMode, mapLight, map3d, mapCarIcon, act.cycleThemeMode, act.openMaps, Modifier.fillMaxWidth().weight(1f))
+                }
+                Column(Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = top, bottom = bottomGap).width(514.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
+                    CarPanel(
+                        carModel = carModel,
+                        carPaint = carPaint,
+                        view = carView,
+                        sceneStyle = carScene,
+                        accent = accent,
+                        nightSky = nightSky,
+                        weather = drive.weather,
+                        location = drive.location,
+                        ready = drive.ready,
+                        kmh = kmh,
+                        onAllowLocation = act.allowLocation,
+                        onToggleView = act.toggleCarView,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                    Music(media, accent, act, compact = true)
+                }
+            }
         }
-        Column(Modifier.padding(start = 48.dp, top = top, bottom = 260.dp).width(620.dp).fillMaxHeight(), Arrangement.spacedBy(24.dp)) {
-            MapPanel(drive, accent, act.openMaps, Modifier.weight(1f))
-            Music(media, accent, act)
+
+        if (readyUpdate != null) {
+            Row(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (rudder) 12.dp else 20.dp)
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(34.dp))
+                    .background(accent.color)
+                    .border(2.dp, Color(0x40FFFFFF), RoundedCornerShape(34.dp))
+                    .padding(start = 26.dp, end = 12.dp),
+                Arrangement.spacedBy(14.dp),
+                Alignment.CenterVertically,
+            ) {
+                Box(Modifier.tap(24, onClick = act.installUpdate).padding(vertical = 8.dp)) {
+                    Txt(stringResource(R.string.update_ready_banner, readyUpdate.versionName), 26, accent.on, bold = true)
+                }
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(accent.on.copy(alpha = 0.16f)).tap(24, onClick = act.dismissUpdate),
+                    Alignment.Center,
+                ) {
+                    Glyph(Icons.Close, stringResource(R.string.close), 26, accent.on)
+                }
+            }
         }
-        Row(Modifier.padding(start = 692.dp, top = top), Arrangement.spacedBy(16.dp)) {
-            AirCard(air.nearest)
-            TripCard(trip, act)
-        }
-        Clock(drive.weather, status, barShown, Modifier.align(Alignment.TopEnd).padding(top = top, end = 64.dp))
-        Speed(drive, act.allowLocation, Modifier.align(Alignment.BottomEnd).padding(end = 64.dp, bottom = 292.dp))
-        Bar(slots, repicked, act, Modifier.align(Alignment.BottomCenter).padding(start = 48.dp, end = 48.dp, bottom = 44.dp))
+
+        Bar(
+            slots = slots,
+            repicked = repicked,
+            act = act,
+            compact = rudder,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(start = if (rudder) 16.dp else 40.dp, end = if (rudder) 16.dp else 40.dp, bottom = if (rudder) 10.dp else 22.dp),
+        )
     }
 }
 
-/** Dark studio: coloured haze behind the car and on the floor, and a shadow under it. */
-fun Modifier.studio(accent: Color) = drawBehind {
-    fun haze(fromBottom: Int, w: Int, h: Int, c: Color, solid: Float = 0f) {
-        val center = Offset(1120.dp.toPx(), size.height - fromBottom.dp.toPx())
-        val r = w.dp.toPx() / 2
-        withTransform({ scale(1f, h / w.toFloat(), center) }) {
-            drawCircle(Brush.radialGradient(0f to c, solid to c, 1f to Color.Transparent, center = center, radius = r), r, center)
+/** Subtle studio glow behind the car column of the dashboard. */
+@Composable
+fun Modifier.studio(accent: Color, onRight: Boolean = false): Modifier {
+    val alpha = if (LocalPalette.current.dark) 0.16f else 0.08f
+    return drawBehind {
+        val cx = if (onRight) size.width - 340.dp.toPx() else 340.dp.toPx()
+        val center = Offset(cx, 300.dp.toPx())
+        val r = 720.dp.toPx()
+        drawCircle(Brush.radialGradient(0f to accent.copy(alpha = alpha), 1f to Color.Transparent, center = center, radius = r), r, center)
+    }
+}
+
+/**
+ * Single-row 82dp top status strip for Left/Right Rudder modes so Weather, Trip, Date, Place,
+ * and Clock sit 100% ABOVE the TQ10 floating Google Maps window (which starts around y=96-101dp).
+ */
+@Composable
+private fun CompactTopBar(weather: Weather?, trip: Trip?, place: Place?, status: Status, barShown: Boolean, act: HomeActions) {
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) { while (true) { now = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
+    val locale = LocalConfiguration.current.locales[0]
+
+    Row(Modifier.fillMaxWidth().height(82.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        // Compact Weather pill (tap to refresh)
+        Row(
+            Modifier.fillMaxHeight().card(22).tap(22, stringResource(R.string.weather), onClick = act.refreshWeather).padding(horizontal = 16.dp),
+            Arrangement.spacedBy(10.dp),
+            Alignment.CenterVertically,
+        ) {
+            if (weather != null) {
+                WeatherArtwork(weather.textRes, Modifier.size(48.dp))
+                BasicText("${weather.celsius}°", style = TextStyle(color = Ink, fontSize = 42.sp, lineHeight = 42.sp, fontFamily = Digits))
+                Column {
+                    Txt(stringResource(weather.textRes), 21, Ink, bold = true)
+                    Txt(weather.humidity?.let { stringResource(R.string.humidity, it) }.orEmpty(), 18, Dim)
+                }
+            } else {
+                Glyph(Icons.Sun, null, 32, Dim)
+                Txt(stringResource(R.string.weather), 22, Dim)
+            }
+        }
+
+        // Compact Trip pill (tap for history, long-press for new trip)
+        Row(
+            Modifier.fillMaxHeight().card(22).tap(22, stringResource(R.string.history), act.newTrip, act.trips).padding(horizontal = 16.dp),
+            Arrangement.spacedBy(10.dp),
+            Alignment.CenterVertically,
+        ) {
+            Glyph(Icons.Route, null, 30, Dim)
+            val km = if (trip == null) "0.0" else kmText(trip.meters)
+            BasicText(km, style = TextStyle(color = Ink, fontSize = 40.sp, lineHeight = 40.sp, fontFamily = Digits))
+            Column {
+                Txt(stringResource(R.string.km), 20, Ink, bold = true)
+                val sub = if (trip == null) stringResource(R.string.trip) else stringResource(R.string.trip_average, trip.averageKmh.roundToInt())
+                Txt(sub, 18, Dim)
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        // Compact Place + Date + Status + Clock
+        Row(Modifier.padding(end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(horizontalAlignment = Alignment.End) {
+                Txt(formatDashboardDate(now, locale), 20, Dim)
+                if (place != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Glyph(Icons.Pin, null, 18, Ink)
+                        Txt(place.full, 20, Dim)
+                    }
+                }
+            }
+            if (!barShown) {
+                if (status.bluetooth) Glyph(Icons.Bluetooth, stringResource(R.string.bluetooth_on), 28, Dim)
+                when (status.net) {
+                    Net.WIFI -> Glyph(Icons.Wifi, stringResource(R.string.net_wifi), 30, Dim)
+                    Net.MOBILE -> Glyph(Icons.Mobile, stringResource(R.string.net_mobile), 28, Dim)
+                    Net.NONE -> Glyph(Icons.Offline, stringResource(R.string.net_none), 30, Dim)
+                }
+                Txt(SimpleDateFormat("HH:mm", locale).format(now), 54, bold = true)
+            }
         }
     }
-    haze(560, 1700, 860, accent.copy(alpha = .28f))
-    haze(345, 1500, 320, accent.copy(alpha = .28f))
-    haze(350, 960, 130, Color.Black, solid = .35f)
 }
 
 @Composable
-private fun Clock(weather: Weather?, status: Status, barShown: Boolean, modifier: Modifier) {
+private fun Clock(place: Place?, status: Status, barShown: Boolean, modifier: Modifier) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
     val locale = LocalConfiguration.current.locales[0]
     Column(modifier, horizontalAlignment = Alignment.End) {
         // the bar has a clock and these icons of its own
-        if (!barShown) Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (status.bluetooth) Glyph(Icons.Bluetooth, stringResource(R.string.bluetooth_on), 44, Dim)
+        if (!barShown) Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (status.bluetooth) Glyph(Icons.Bluetooth, stringResource(R.string.bluetooth_on), 40, Dim)
             when (status.net) {
-                Net.WIFI -> Glyph(Icons.Wifi, stringResource(R.string.net_wifi), 48, Dim)
-                Net.MOBILE -> Glyph(Icons.Mobile, stringResource(R.string.net_mobile), 44, Dim)
-                Net.NONE -> Glyph(Icons.Offline, stringResource(R.string.net_none), 48, Dim)
+                Net.WIFI -> Glyph(Icons.Wifi, stringResource(R.string.net_wifi), 44, Dim)
+                Net.MOBILE -> Glyph(Icons.Mobile, stringResource(R.string.net_mobile), 40, Dim)
+                Net.NONE -> Glyph(Icons.Offline, stringResource(R.string.net_none), 44, Dim)
             }
-            Txt(SimpleDateFormat("HH:mm", locale).format(now), 88, bold = true, modifier = Modifier.padding(start = 8.dp))
+            Txt(SimpleDateFormat("HH:mm", locale).format(now), 84, bold = true, modifier = Modifier.padding(start = 6.dp))
         }
-        Txt(SimpleDateFormat("EEE d MMM", locale).format(now), 36, Dim)
-        if (weather != null) Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Glyph(weather.icon, stringResource(weather.textRes), 52)
-            Txt("${weather.celsius}°", 42)
+        Txt(formatDashboardDate(now, locale), 28, Dim)
+        if (place != null) {
+            Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Glyph(Icons.Pin, null, 26, Ink)
+                Txt(place.full, 28, Dim)
+            }
         }
     }
 }
 
 @Composable
 private fun InfoCard(icon: ImageVector, title: String, footer: String?, modifier: Modifier = Modifier, value: @Composable RowScope.() -> Unit) =
-    Column(Modifier.size(420.dp, 264.dp).card().then(modifier).padding(horizontal = 32.dp, vertical = 24.dp), Arrangement.SpaceBetween) {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, null, 44, Dim); Txt(title, 32, Dim) }
+    Column(Modifier.size(410.dp, 224.dp).card(34).then(modifier).padding(horizontal = 28.dp, vertical = 18.dp), Arrangement.SpaceBetween) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) { Glyph(icon, null, 40, Dim); Txt(title, 30, Dim) }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, content = value)
-        Txt(footer.orEmpty(), 30, Dim) // kept when empty, so nothing moves once the first reading arrives
+        Txt(footer.orEmpty(), 28, Dim) // kept when empty, so nothing moves once the first reading arrives
     }
 
 @Composable
-private fun Big(text: String) = BasicText(text, style = TextStyle(color = Ink, fontSize = 104.sp, lineHeight = 104.sp, fontFamily = Digits))
+private fun Big(text: String) = BasicText(text, style = TextStyle(color = Ink, fontSize = 94.sp, lineHeight = 94.sp, fontFamily = Digits))
 
 @Composable
-private fun AirCard(nearest: Pair<Station, Double>?) {
-    if (nearest == null) return InfoCard(Icons.Air, stringResource(R.string.air), null) { Big("–") }
-    val (station, km) = nearest
-    val (level, color) = airLevel(station.pm25)
-    // a far-away station says little about the air here, so then the distance is part of the reading
-    val footer = if (km > 15) "${station.time} · ${km.toInt()} ${stringResource(R.string.km)}" else station.time
-    InfoCard(Icons.Air, stringResource(R.string.air), footer) {
-        Big("${station.pm25.roundToInt()}")
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.size(24.dp).background(color, CircleShape))
-        Txt(stringResource(level), 34, bold = true, modifier = Modifier.padding(start = 12.dp))
+private fun WeatherCard(weather: Weather?, onRefresh: () -> Unit) {
+    Column(Modifier.size(410.dp, 224.dp).card(34).tap(34, stringResource(R.string.weather), onClick = onRefresh).padding(horizontal = 28.dp, vertical = 18.dp), Arrangement.SpaceBetween) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(weather?.icon ?: Icons.Sun, null, 40, Dim)
+            Txt(stringResource(R.string.weather), 30, Dim)
+        }
+        if (weather == null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Big("–") }
+            Txt("", 28, Dim)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Big("${weather.celsius}°")
+                Spacer(Modifier.weight(1f))
+                WeatherArtwork(weather.textRes, Modifier.size(102.dp))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Txt(weather.humidity?.let { stringResource(R.string.humidity, it) }.orEmpty(), 26, Dim)
+                Spacer(Modifier.weight(1f))
+                Txt(stringResource(weather.textRes), 26, Ink, bold = true)
+            }
+        }
     }
 }
 
 /** Tap for the history, hold to start counting anew. */
 @Composable
 private fun TripCard(trip: Trip?, act: HomeActions) {
-    val press = Modifier.tap(40, stringResource(R.string.history), act.newTrip, act.trips)
-    if (trip == null) return InfoCard(Icons.Route, stringResource(R.string.trip), null, press) { Big("0.0"); Txt(stringResource(R.string.km), 34, Dim, Modifier.padding(start = 14.dp)) }
+    val press = Modifier.tap(34, stringResource(R.string.history), act.newTrip, act.trips)
+    if (trip == null) return InfoCard(Icons.Route, stringResource(R.string.trip), null, press) { Big("0.0"); Txt(stringResource(R.string.km), 32, Dim, Modifier.padding(start = 12.dp)) }
     val over = System.currentTimeMillis() - trip.end > TRIP_BREAK_MS
     val footer = "${durationText(trip.end - trip.start)} · ${stringResource(R.string.trip_average, trip.averageKmh.roundToInt())}"
-    InfoCard(Icons.Route, stringResource(if (over) R.string.trip_last else R.string.trip), footer, press) { Big(kmText(trip.meters)); Txt(stringResource(R.string.km), 34, Dim, Modifier.padding(start = 14.dp)) }
+    InfoCard(Icons.Route, stringResource(if (over) R.string.trip_last else R.string.trip), footer, press) { Big(kmText(trip.meters)); Txt(stringResource(R.string.km), 32, Dim, Modifier.padding(start = 12.dp)) }
 }
 
 @Composable
-private fun Speed(drive: Drive, allow: () -> Unit, modifier: Modifier) {
-    val l = drive.location
-    // re-check while parked in a tunnel or garage, when no new fixes arrive
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
-    val kmh = remember(l, tick) { l?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) } }
-    Column(modifier, horizontalAlignment = Alignment.End) {
-        if (kmh != null) BasicText(kmh.toString(), style = TextStyle(color = Ink, fontSize = 240.sp, lineHeight = 220.sp, fontFamily = Digits))
-        when {
-            !drive.ready -> Pill(stringResource(R.string.gps_off), onClick = allow)
-            kmh == null -> Txt(stringResource(R.string.gps_wait), 32, Dim)
-            else -> Txt(stringResource(R.string.kmh), 40, Dim)
+private fun MapPanel(drive: Drive, nav: NavInfo?, accent: Accent, carModel: CarModel, carPaint: CarPaint, mapDisplay: MapDisplayMode, themeMode: ThemeMode, mapLight: Boolean, map3d: Boolean, mapCarIcon: Boolean, onCycleThemeMode: () -> Unit, open: () -> Unit, modifier: Modifier) {
+    var zoom by remember { mutableDoubleStateOf(16.6) }
+    val btnFill = if (mapLight) Color(0xECFFFFFF) else Color(0xEB0C0D10)
+    val btnBorder = if (mapLight) Color(0x28000000) else Color(0x24FFFFFF)
+    val btnInk = if (mapLight) Color(0xFF1F242D) else Color(0xFFF3F3F5)
+
+    Box(modifier.fillMaxWidth().card(34)) {
+        if (mapDisplay == MapDisplayMode.GOOGLE_MAPS_PIP) {
+            // Lightweight Google Maps PIP host frame (no background MapLibre GPU/tile overhead)
+            Column(
+                Modifier.fillMaxSize().tap(34, stringResource(R.string.open_maps), onClick = open).padding(36.dp),
+                Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
+                Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(112.dp).clip(CircleShape).background(accent.color.copy(alpha = 0.16f)), Alignment.Center) {
+                    Glyph(Icons.Arrow, null, 56, accent.color)
+                }
+                Txt(stringResource(R.string.map_display_gmaps), 42, bold = true)
+                Txt(stringResource(R.string.gmaps_pip_hint), 28, Dim)
+            }
+        } else {
+            LiveMap(drive.location, nav, accent, carModel, carPaint, mapLight, map3d, mapCarIcon, zoom, Modifier.fillMaxSize())
+            // Tap anywhere on the map body to open Google Maps
+            Box(Modifier.fillMaxSize().tap(34, stringResource(R.string.open_maps), onClick = open))
         }
-    }
-}
 
-@Composable
-private fun MapPanel(drive: Drive, accent: Accent, open: () -> Unit, modifier: Modifier) {
-    Box(modifier.fillMaxWidth().card()) {
-        LiveMap(drive.location, accent, Modifier.fillMaxSize())
+        // Live Google Maps Turn-by-Turn banner (automatically appears while navigating)
+        if (nav != null) {
+            NavBanner(
+                nav = nav,
+                onClick = {
+                    val sent = nav.openIntent?.let { runCatching { it.send(); true }.getOrDefault(false) } ?: false
+                    if (!sent) open()
+                },
+                modifier = Modifier.align(Alignment.TopStart).padding(18.dp).fillMaxWidth(),
+            )
+        }
+
+        // Floating Navigate pill in bottom-left
         Row(
-            Modifier.align(Alignment.BottomStart).padding(24.dp).height(104.dp).card(32, Color(0xEB0C0D10)).border(2.dp, Color(0x24FFFFFF), RoundedCornerShape(32.dp)).padding(start = 32.dp, end = 40.dp),
-            Arrangement.spacedBy(20.dp), Alignment.CenterVertically,
+            Modifier.align(Alignment.BottomStart).padding(20.dp).height(86.dp)
+                .card(26, btnFill).border(2.dp, btnBorder, RoundedCornerShape(26.dp))
+                .tap(26, stringResource(R.string.open_maps), onClick = open)
+                .padding(start = 24.dp, end = 32.dp),
+            Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
-            Glyph(Icons.Arrow, null, 48, accent.color)
-            Txt(stringResource(R.string.open_maps), 38, bold = true)
+            Glyph(Icons.Arrow, null, 40, accent.color)
+            Txt(stringResource(R.string.open_maps), 32, btnInk, bold = true)
         }
-        Box(Modifier.fillMaxSize().tap(40, stringResource(R.string.open_maps), onClick = open))
+        // Floating unified theme (Auto/Light/Dark) & zoom buttons on the right side
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            Arrangement.spacedBy(10.dp),
+        ) {
+            when (themeMode) {
+                ThemeMode.AUTO -> Box(
+                    Modifier.size(84.dp).card(24, btnFill).border(2.dp, btnBorder, RoundedCornerShape(24.dp)).tap(24, onClick = onCycleThemeMode),
+                    Alignment.Center,
+                ) {
+                    Txt("A", 36, accent.color, bold = true)
+                }
+                ThemeMode.LIGHT -> MapBtn(Icons.Sun, btnFill, btnBorder, btnInk, onCycleThemeMode)
+                ThemeMode.DARK -> MapBtn(Icons.ScreenOff, btnFill, btnBorder, btnInk, onCycleThemeMode)
+            }
+            if (mapDisplay == MapDisplayMode.IN_APP) {
+                MapBtn(Icons.Add, btnFill, btnBorder, btnInk) { zoom = (zoom + 1.0).coerceAtMost(18.5) }
+                MapBtn(Icons.Minus, btnFill, btnBorder, btnInk) { zoom = (zoom - 1.0).coerceAtLeast(12.0) }
+            }
+        }
+    }
+}
+
+/** Google-Maps-style dark teal turn-by-turn banner overlaid on the map card while navigating. */
+@Composable
+private fun NavBanner(nav: NavInfo, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tealMain = Color(0xF5005B52)
+    val tealSub = Color(0xF500423B)
+    val mainShape = RoundedCornerShape(
+        topStart = 28.dp,
+        topEnd = 28.dp,
+        bottomEnd = 28.dp,
+        bottomStart = if (nav.eta != null) 0.dp else 28.dp,
+    )
+    Column(modifier.tap(28, stringResource(R.string.open_maps), onClick = onClick)) {
+        Row(
+            Modifier.fillMaxWidth().clip(mainShape).background(tealMain).padding(horizontal = 32.dp, vertical = 22.dp),
+            Arrangement.spacedBy(28.dp),
+            Alignment.CenterVertically,
+        ) {
+            if (nav.icon != null) {
+                Image(
+                    nav.icon,
+                    null,
+                    Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)),
+                    colorFilter = if (nav.tintIcon) ColorFilter.tint(Color.White) else null,
+                )
+            } else {
+                Glyph(Icons.Arrow, null, 72, Color.White)
+            }
+            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+                BasicText(
+                    nav.primary,
+                    style = TextStyle(color = Color.White, fontSize = 44.sp, lineHeight = 52.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!nav.secondary.isNullOrBlank()) {
+                    BasicText(
+                        nav.secondary,
+                        style = TextStyle(color = Color(0xFFE0F2F1), fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        if (nav.eta != null) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+                    .background(tealSub)
+                    .padding(horizontal = 28.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    nav.eta,
+                    style = TextStyle(color = Color.White, fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun Music(media: Media, accent: Accent, act: HomeActions) {
+private fun MapBtn(icon: ImageVector, fill: Color, border: Color, ink: Color, onClick: () -> Unit) =
+    Box(
+        Modifier.size(84.dp).card(24, fill).border(2.dp, border, RoundedCornerShape(24.dp)).tap(24, onClick = onClick),
+        Alignment.Center,
+    ) {
+        Glyph(icon, null, 40, ink)
+    }
+
+@Composable
+private fun Music(media: Media, accent: Accent, act: HomeActions, compact: Boolean = false) {
     val now = media.now
     val title = when { !media.hasAccess -> stringResource(R.string.music_access); now == null -> stringResource(R.string.music_none); else -> now.title ?: stringResource(R.string.music_playing) }
     val sub = when { !media.hasAccess -> stringResource(R.string.music_access_sub); now == null -> stringResource(R.string.music_none_sub); else -> now.artist }
-    Column(Modifier.fillMaxWidth().card().padding(32.dp), Arrangement.spacedBy(24.dp)) {
+    Column(Modifier.fillMaxWidth().card().padding(if (compact) 22.dp else 32.dp), Arrangement.spacedBy(if (compact) 18.dp else 24.dp)) {
         Row(
             Modifier.fillMaxWidth().tap { if (media.hasAccess) act.openPlayer() else act.allowMusic() },
-            Arrangement.spacedBy(28.dp), Alignment.CenterVertically,
+            Arrangement.spacedBy(if (compact) 20.dp else 28.dp), Alignment.CenterVertically,
         ) {
-            val art = Modifier.size(132.dp).clip(RoundedCornerShape(24.dp))
+            val artSize = if (compact) 104.dp else 132.dp
+            val art = Modifier.size(artSize).clip(RoundedCornerShape(22.dp))
             if (now?.art != null) Image(now.art, null, art, contentScale = ContentScale.Crop)
-            else Box(art.background(Brush.linearGradient(listOf(accent.color, Color(0xFF24262D)))), Alignment.Center) { Glyph(Icons.Note, null, 60, Color.White) }
+            else Box(art.background(Brush.linearGradient(listOf(accent.color, Color(0xFF24262D)))), Alignment.Center) { Glyph(Icons.YouTubeMusic, null, if (compact) 52 else 64, Color.White) }
             Column(Modifier.weight(1f)) {
-                Txt(title, 44, bold = true)
-                Txt(sub, 34, Dim)
+                Txt(title, if (compact) 34 else 44, bold = true)
+                Txt(sub, if (compact) 26 else 34, Dim)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)) {
             val playing = now?.playing == true
-            Key(Icons.Previous, R.string.previous, Tile, Ink) { media.previous() }
-            Key(if (playing) Icons.Pause else Icons.Play, if (playing) R.string.pause else R.string.play, accent.color, accent.on, 1.35f) { media.toggle() }
-            Key(Icons.Next, R.string.next, Tile, Ink) { media.next() }
+            val h = if (compact) 94 else 112
+            Key(Icons.Previous, R.string.previous, Tile, Ink, heightDp = h) { media.previous() }
+            Key(if (playing) Icons.Pause else Icons.Play, if (playing) R.string.pause else R.string.play, accent.color, accent.on, 1.35f, heightDp = h) { media.toggle() }
+            Key(Icons.Next, R.string.next, Tile, Ink, heightDp = h) { media.next() }
         }
     }
 }
 
 @Composable
-private fun RowScope.Key(icon: ImageVector, label: Int, fill: Color, ink: Color, weight: Float = 1f, onClick: () -> Unit) =
-    Box(Modifier.weight(weight).height(112.dp).card(30, fill).tap(30, onClick = onClick), Alignment.Center) {
-        Glyph(icon, stringResource(label), 56, ink)
+private fun RowScope.Key(icon: ImageVector, label: Int, fill: Color, ink: Color, weight: Float = 1f, heightDp: Int = 112, onClick: () -> Unit) =
+    Box(Modifier.weight(weight).height(heightDp.dp).card(28, fill).tap(28, onClick = onClick), Alignment.Center) {
+        Glyph(icon, stringResource(label), if (heightDp < 100) 48 else 56, ink)
     }
 
 @Composable
-private fun Bar(slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions, modifier: Modifier) {
-    Row(modifier.fillMaxWidth().height(192.dp), Arrangement.spacedBy(16.dp)) {
+private fun Bar(slots: Map<String, AppEntry?>, repicked: Set<String>, act: HomeActions, compact: Boolean = false, modifier: Modifier) {
+    Row(modifier.fillMaxWidth().height(if (compact) 112.dp else 132.dp), Arrangement.spacedBy(if (compact) 10.dp else 12.dp)) {
         val cell = Modifier.weight(1f).fillMaxHeight()
         @Composable fun slot(s: Slot, glyph: ImageVector, fill: Color = CardFill) {
-            // A button the user pointed at another app takes that app's name. An app button takes its icon too;
-            // phone, radio and camera keep their sign, whichever app does the job.
+            // Any button the user pointed at another app takes both that app's name and its real icon.
             val own = slots[s.id]?.takeIf { s.id in repicked }
-            BarTile(own?.label ?: s.name ?: stringResource(s.nameRes), glyph, own.takeIf { s.name != null }, cell, fill, { act.changeSlot(s) }) { act.openSlot(s) }
+            BarTile(own?.label ?: s.name ?: stringResource(s.nameRes), glyph, own, cell, if (own != null) CardFill else fill, compact, { act.changeSlot(s) }) { act.openSlot(s) }
         }
         // holding it goes straight to Settings, also reachable if a system bar should cover the top of the screen
-        BarTile(stringResource(R.string.all_apps), Icons.AllApps, null, cell, onLong = act.settings, onClick = act.allApps)
+        BarTile(stringResource(R.string.all_apps), Icons.AllApps, null, cell, compact = compact, onLong = act.settings, onClick = act.allApps)
         slot(YOUTUBE, Icons.YouTube)
-        slot(SPOTIFY, Icons.Spotify)
+        slot(YT_MUSIC, Icons.YouTubeMusic)
         slot(PHONE_LINK, Icons.PhoneLink)
-        BarTile(stringResource(R.string.screen_off), Icons.ScreenOff, null, cell, onClick = act.screenOff)
+        BarTile(stringResource(R.string.screen_off), Icons.ScreenOff, null, cell, compact = compact, onClick = act.screenOff)
         slot(PHONE, Icons.Phone)
         slot(RADIO, Icons.Radio)
         slot(CAMERA_360, Icons.Camera360, Tile)
