@@ -56,7 +56,10 @@ fun durationText(ms: Long): String {
 fun kmText(meters: Double): String = String.format(Locale.US, "%.1f", meters / 1000)
 
 @Composable
-private fun time(pattern: String, t: Long) = SimpleDateFormat(pattern, LocalConfiguration.current.locales[0]).format(Date(t))
+private fun time(pattern: String, t: Long) = SimpleDateFormat(
+    pattern,
+    androidx.core.os.ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault(),
+).format(Date(t))
 
 /** Asks for a second tap instead of a dialog; forgets after a few seconds. */
 @Composable

@@ -11,13 +11,19 @@ android {
 
     defaultConfig {
         applicationId = "app.carlauncher.city"
-        minSdk = 28 // head units often report a newer Android than they run
+        minSdk = 23 // Android 6.0+: covers Chinese head units running real Android 6/7/8/9+ (even when Settings fakes a newer version)
         targetSdk = 33
         // raise both for every APK that goes to the car: Settings shows the number
-        versionCode = 34
-        versionName = "0.7.26-city"
+        versionCode = 35
+        versionName = "0.7.27-city"
         // x86_64 is only for the emulator, kept in so the tested APK is the shipped one
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+    }
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
     }
     buildTypes {
         release {

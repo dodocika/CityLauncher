@@ -1,7 +1,6 @@
 package app.carlauncher
 
 import android.annotation.SuppressLint
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,9 +10,11 @@ import android.content.Intent
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.HandlerThread
 import android.os.IBinder
+import androidx.core.app.NotificationCompat
 
 /** Keeps recording while Maps or YouTube is on screen; Android requires the notification for that. */
 class TripService : Service() {
@@ -34,10 +35,17 @@ class TripService : Service() {
     @SuppressLint("MissingPermission") // a withdrawn permission ends up in the catch
     override fun onCreate() {
         super.onCreate()
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel("trip", getString(R.string.trip_recording), NotificationManager.IMPORTANCE_LOW))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(NotificationChannel("trip", getString(R.string.trip_recording), NotificationManager.IMPORTANCE_LOW))
+        }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1, Notification.Builder(this, "trip").setSmallIcon(R.drawable.ic_fg).setContentTitle(getString(R.string.trip_recording)).setContentIntent(open).build())
+        val notification = NotificationCompat.Builder(this, "trip")
+            .setSmallIcon(R.drawable.ic_fg)
+            .setContentTitle(getString(R.string.trip_recording))
+            .setContentIntent(open)
+            .build()
+        startForeground(1, notification)
         thread.start()
         try {
             manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, thread.looper)

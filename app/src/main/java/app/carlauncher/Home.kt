@@ -208,7 +208,7 @@ fun Modifier.studio(accent: Color, onRight: Boolean = false): Modifier {
 private fun CompactTopBar(weather: Weather?, trip: Trip?, place: Place?, status: Status, barShown: Boolean, act: HomeActions) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = androidx.core.os.ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: java.util.Locale.getDefault()
 
     Row(Modifier.fillMaxWidth().height(82.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         // Compact Weather pill (tap to refresh)
@@ -276,7 +276,7 @@ private fun CompactTopBar(weather: Weather?, trip: Trip?, place: Place?, status:
 private fun Clock(place: Place?, status: Status, barShown: Boolean, modifier: Modifier) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
-    val locale = LocalConfiguration.current.locales[0]
+    val locale = androidx.core.os.ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: java.util.Locale.getDefault()
     Column(modifier, horizontalAlignment = Alignment.End) {
         // the bar has a clock and these icons of its own
         if (!barShown) Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {

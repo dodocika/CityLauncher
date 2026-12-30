@@ -14,6 +14,7 @@ import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.location.LocationManagerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -70,15 +71,15 @@ class Drive(private val context: Context) {
             if (l.provider != LocationManager.GPS_PROVIDER && old?.provider == LocationManager.GPS_PROVIDER && ageMs(old) < 15_000) return
             location = l
         }
-        override fun onProviderEnabled(provider: String) { switchedOn = manager.isLocationEnabled }
-        override fun onProviderDisabled(provider: String) { switchedOn = manager.isLocationEnabled }
+        override fun onProviderEnabled(provider: String) { switchedOn = LocationManagerCompat.isLocationEnabled(manager) }
+        override fun onProviderDisabled(provider: String) { switchedOn = LocationManagerCompat.isLocationEnabled(manager) }
         @Suppress("OVERRIDE_DEPRECATION") // Android 9 crashes without it
         override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
     }
 
     @SuppressLint("MissingPermission") // checked first
     fun start() {
-        switchedOn = manager.isLocationEnabled
+        switchedOn = LocationManagerCompat.isLocationEnabled(manager)
         hasPermission = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!hasPermission) return
         manager.removeUpdates(listener)

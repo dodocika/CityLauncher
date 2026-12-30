@@ -9,6 +9,8 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -21,6 +23,7 @@ enum class Net { WIFI, MOBILE, NONE }
 class Status(private val context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val bluetoothAdapter = context.getSystemService(BluetoothManager::class.java)?.adapter
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     var net by mutableStateOf(Net.NONE)
         private set
@@ -29,9 +32,12 @@ class Status(private val context: Context) {
 
     private val networks = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, c: NetworkCapabilities) {
-            net = if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) Net.MOBILE else Net.WIFI
+            val next = if (c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) Net.MOBILE else Net.WIFI
+            mainHandler.post { net = next }
         }
-        override fun onLost(network: Network) { net = Net.NONE }
+        override fun onLost(network: Network) {
+            mainHandler.post { net = Net.NONE }
+        }
     }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) { bluetooth = bluetoothAdapter?.isEnabled == true }
@@ -39,13 +45,25 @@ class Status(private val context: Context) {
 
     fun start() {
         net = Net.NONE // the callback reports the current network right away, and nothing when there is none
-        connectivity.registerDefaultNetworkCallback(networks, Handler(Looper.getMainLooper()))
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ->
+                    connectivity.registerDefaultNetworkCallback(networks, mainHandler)
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ->
+                    connectivity.registerDefaultNetworkCallback(networks)
+                else ->
+                    connectivity.registerNetworkCallback(
+                        NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
+                        networks,
+                    )
+            }
+        }
         bluetooth = bluetoothAdapter?.isEnabled == true
         context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
     }
 
     fun stop() {
-        connectivity.unregisterNetworkCallback(networks)
-        context.unregisterReceiver(receiver)
+        runCatching { connectivity.unregisterNetworkCallback(networks) }
+        runCatching { context.unregisterReceiver(receiver) }
     }
 }

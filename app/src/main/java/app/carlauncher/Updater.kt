@@ -228,7 +228,8 @@ class AppUpdater(private val context: Context) {
                     ?: return@withContext null
                 try {
                     if (conn.responseCode !in 200..299) return@withContext null
-                    val total = conn.contentLengthLong.takeIf { it > 0L } ?: release.sizeBytes
+                    val headerLen = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: conn.contentLength.toLong()
+                    val total = headerLen.takeIf { it > 0L } ?: release.sizeBytes
                     var downloaded = 0L
                     var lastReportedPct = -1
                     var lastReportMs = 0L

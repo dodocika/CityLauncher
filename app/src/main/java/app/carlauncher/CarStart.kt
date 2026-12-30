@@ -47,7 +47,9 @@ object CarStart {
 
     /** Changes with every boot, and on SPD units every time the car is switched off, also when the unit only sleeps. */
     private fun id(context: Context): String {
-        val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        val boot = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
+        } else 0
         return "$boot/${Settings.System.getString(context.contentResolver, "SPD_ACC_OFF_TIME").orEmpty()}"
     }
 
