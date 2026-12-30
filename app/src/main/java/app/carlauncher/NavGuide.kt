@@ -22,6 +22,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
+enum class TurnDir {
+    STRAIGHT,
+    LEFT,
+    RIGHT,
+    UTURN,
+    ROUNDABOUT,
+    UNKNOWN,
+}
+
+enum class TrafficLevel {
+    FREE,
+    MODERATE,
+    HEAVY,
+}
+
 /** Live turn-by-turn guidance extracted from Google Maps' ongoing navigation notification. */
 data class NavInfo(
     val primary: String,
@@ -29,6 +44,9 @@ data class NavInfo(
     val eta: String?,
     val routeRef: String?,
     val roadNames: List<String> = emptyList(),
+    val turnDistMeters: Double? = null,
+    val turnDir: TurnDir = TurnDir.UNKNOWN,
+    val roadBadgeLabel: String? = null,
     val icon: ImageBitmap?,
     val tintIcon: Boolean,
     val openIntent: PendingIntent?,
@@ -67,6 +85,96 @@ fun extractRouteRef(vararg lines: String?): String? {
         p.find(joined)?.groupValues?.getOrNull(1)?.replace(" ", "")?.let { return it }
     }
     return null
+}
+
+/** Extracts distance to the next maneuver in meters from Thai/English Google Maps text (e.g. "400 ม." -> 400.0, "1.3 กม." -> 1300.0). */
+fun extractTurnDistanceMeters(vararg lines: String?): Double? {
+    val joined = lines.filterNotNull().joinToString(" ")
+    val kmMatch = Regex("""(\d+(?:[.,]\d+)?)\s*(?:กม\.?|กิโลเมตร|km\b)""", RegexOption.IGNORE_CASE).find(joined)
+    if (kmMatch != null) {
+        val v = kmMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+        if (v != null && v > 0.0) return v * 1_000.0
+    }
+    val mMatch = Regex("""(\d+(?:[.,]\d+)?)\s*(?:ม\.|เมตร|\bm\b)""", RegexOption.IGNORE_CASE).find(joined)
+    if (mMatch != null) {
+        val v = mMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+        if (v != null && v >= 0.0) return v
+    }
+    val miMatch = Regex("""(\d+(?:[.,]\d+)?)\s*(?:mi\b|miles?\b)""", RegexOption.IGNORE_CASE).find(joined)
+    if (miMatch != null) {
+        val v = miMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+        if (v != null && v > 0.0) return v * 1_609.34
+    }
+    val ftMatch = Regex("""(\d+(?:[.,]\d+)?)\s*(?:ft\b|feet\b)""", RegexOption.IGNORE_CASE).find(joined)
+    if (ftMatch != null) {
+        val v = ftMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
+        if (v != null && v >= 0.0) return v * 0.3048
+    }
+    return null
+}
+
+/** Extracts maneuver turn direction from Thai/English navigation instruction text when present. */
+fun extractTurnDirection(vararg lines: String?): TurnDir {
+    val joined = lines.filterNotNull().joinToString(" ").lowercase()
+    return when {
+        "กลับรถ" in joined || "u-turn" in joined || "u turn" in joined -> TurnDir.UTURN
+        "วงเวียน" in joined || "roundabout" in joined -> TurnDir.ROUNDABOUT
+        listOf("เลี้ยวซ้าย", "เบี่ยงซ้าย", "ชิดซ้าย", "หักซ้าย", "turn left", "slight left", "sharp left", "keep left").any { it in joined } -> TurnDir.LEFT
+        listOf("เลี้ยวขวา", "เบี่ยงขวา", "ชิดขวา", "หักขวา", "turn right", "slight right", "sharp right", "keep right").any { it in joined } -> TurnDir.RIGHT
+        listOf("ตรงไป", "มุ่งหน้า", "continue", "straight", "head ").any { it in joined } -> TurnDir.STRAIGHT
+        else -> TurnDir.UNKNOWN
+    }
+}
+
+/** Builds a short Google-Maps-style route callout badge (e.g. "ถนนหมายเลข 2016" or "ถนนสุขุมวิท"). */
+fun extractRoadBadgeLabel(routeRef: String?, roadNames: List<String>, vararg lines: String?): String? {
+    if (!routeRef.isNullOrBlank()) {
+        val joined = lines.filterNotNull().joinToString(" ")
+        val matched = Regex("""(?:ถนนหมายเลข|ทางหลวงหมายเลข|ทางหลวงชนบท|ทางหลวง|ทล\.?|Highway|Route)\s*[ก-ฮ]{0,3}\.?\s*${Regex.escape(routeRef)}""", RegexOption.IGNORE_CASE)
+            .find(joined)?.value?.trim()?.replace(Regex("\\s+"), " ")
+        return matched ?: "ถนนหมายเลข $routeRef"
+    }
+    return roadNames.firstOrNull()
+}
+
+/** Computes implied average speed (km/h) from Google Maps' ETA string (e.g. "14 นาที · 5.4 กม." -> 23.1 km/h). */
+fun parseEtaAvgSpeedKmh(eta: String?): Double? {
+    if (eta.isNullOrBlank()) return null
+    val distKm = run {
+        val km = Regex("""(\d+(?:[.,]\d+)?)\s*(?:กม\.?|km\b)""", RegexOption.IGNORE_CASE).find(eta)
+            ?.groupValues?.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()
+        if (km != null && km > 0.0) km
+        else {
+            val m = Regex("""(\d+(?:[.,]\d+)?)\s*(?:ม\.|เมตร|\bm\b)""", RegexOption.IGNORE_CASE).find(eta)
+                ?.groupValues?.getOrNull(1)?.replace(',', '.')?.toDoubleOrNull()
+            if (m != null && m > 0.0) m / 1_000.0 else null
+        }
+    } ?: return null
+
+    var minutes = 0.0
+    Regex("""(\d+)\s*(?:ชม\.?|ชั่วโมง|hr|hrs|hour|hours)""", RegexOption.IGNORE_CASE).find(eta)
+        ?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { minutes += it * 60.0 }
+    Regex("""(\d+)\s*(?:นาที|min|mins|minute|minutes)""", RegexOption.IGNORE_CASE).find(eta)
+        ?.groupValues?.getOrNull(1)?.toDoubleOrNull()?.let { minutes += it }
+
+    if (minutes <= 0.0) return null
+    return distKm / (minutes / 60.0)
+}
+
+/**
+ * Estimates traffic congestion along the active route using live GPS speed and Google Maps' ETA
+ * average speed (free zero-API-key fallback when TomTom live traffic tiles are not configured).
+ */
+fun estimateTrafficLevel(speedKmh: Int?, eta: String?): TrafficLevel {
+    val etaAvg = parseEtaAvgSpeedKmh(eta)
+    if (etaAvg != null && etaAvg < 16.0) return TrafficLevel.HEAVY
+    if (speedKmh != null) {
+        if (speedKmh <= 12 && (etaAvg == null || etaAvg < 34.0)) return TrafficLevel.HEAVY
+        if (speedKmh <= 18 && etaAvg != null && etaAvg < 24.0) return TrafficLevel.HEAVY
+        if (speedKmh in 13..28 && (etaAvg == null || etaAvg < 38.0)) return TrafficLevel.MODERATE
+    }
+    if (etaAvg != null && etaAvg < 28.0) return TrafficLevel.MODERATE
+    return TrafficLevel.FREE
 }
 
 /** Extracts candidate street names (e.g. "ถนนสุขุมวิท" / "ถ.สุขุมวิท") when no highway number is present. */
@@ -191,6 +299,9 @@ fun extractNavInfo(context: Context, sbn: StatusBarNotification): NavInfo? {
     val parsed = parseNavLines(texts, actionTitles) ?: return null
     val routeRef = extractRouteRef(parsed.first, parsed.second)
     val roadNames = if (routeRef == null) extractRoadNames(parsed.first, parsed.second) else emptyList()
+    val turnDistMeters = extractTurnDistanceMeters(parsed.first, parsed.second)
+    val turnDir = extractTurnDirection(parsed.first, parsed.second)
+    val roadBadgeLabel = extractRoadBadgeLabel(routeRef, roadNames, parsed.first, parsed.second)
     val tint = turnBitmap?.hasTransparentCorners() == true
     return NavInfo(
         primary = parsed.first,
@@ -198,6 +309,9 @@ fun extractNavInfo(context: Context, sbn: StatusBarNotification): NavInfo? {
         eta = parsed.third,
         routeRef = routeRef,
         roadNames = roadNames,
+        turnDistMeters = turnDistMeters,
+        turnDir = turnDir,
+        roadBadgeLabel = roadBadgeLabel,
         icon = turnBitmap?.asImageBitmap(),
         tintIcon = tint,
         openIntent = n.contentIntent,

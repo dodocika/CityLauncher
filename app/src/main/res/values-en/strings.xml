@@ -151,4 +151,21 @@
     <string name="update_retry">Retry</string>
     <string name="update_allow_unknown">Allow installing unknown apps, then go back</string>
     <string name="update_install_failed">Could not open installer</string>
+    <string name="map_traffic">Traffic overlay</string>
+    <string name="tomtom_traffic_key">TomTom traffic key (free)</string>
+    <string name="tomtom_key_set">Add TomTom key</string>
+    <string name="tomtom_key_edit">Edit key</string>
+    <string name="tomtom_key_connected">Connected (••••%1$s)</string>
+    <string name="tomtom_key_free_mode">Free mode (GPS/ETA traffic)</string>
+    <string name="tomtom_dialog_title">TomTom Traffic API Key (Free)</string>
+    <string name="tomtom_dialog_msg">Get a free API key (no card required) at developer.tomtom.com for live road-wide traffic tiles, or leave blank for free GPS/ETA traffic coloring.</string>
+    <string name="tomtom_dialog_hint">Paste TomTom API Key here</string>
+    <string name="tomtom_paste">Paste clipboard</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="tomtom_saved">TomTom traffic key saved</string>
+    <string name="tomtom_cleared">Switched to free GPS/ETA traffic mode</string>
+    <string name="traffic_heavy">Heavy traffic</string>
+    <string name="traffic_moderate">Slow traffic</string>
+    <string name="traffic_live">Live traffic</string>
 </resources>

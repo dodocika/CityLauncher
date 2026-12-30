@@ -229,4 +229,47 @@ class LogicTest {
         assertEquals("0.7.25-city", manifestParsed?.versionName)
         assertEquals("https://raw.githubusercontent.com/dodocika/CityLauncher/apk/CityLauncher-0.7.25-city.apk", manifestParsed?.apkUrl)
     }
+
+    @Test fun turnAwareRouteBendsOntoTargetHighwayAndEstimatesTraffic() {
+        // Real scenario from Wang Saphung: driving north, turning 90 deg right at ~400m onto Highway 2016
+        assertEquals(400.0, extractTurnDistanceMeters("400 ม.", "ถนนหมายเลข 2016")!!, 0.1)
+        assertEquals(1300.0, extractTurnDistanceMeters("1.3 กม.", "เลี้ยวขวาเข้าสู่ ถนนหมายเลข 21")!!, 0.1)
+        assertEquals(TurnDir.RIGHT, extractTurnDirection("400 ม.", "เลี้ยวขวาเข้าสู่ ถนนหมายเลข 2016"))
+        assertEquals(TurnDir.LEFT, extractTurnDirection("250 ม.", "เบี่ยงซ้ายเข้าสู่ ถนนสุขุมวิท"))
+        assertEquals(TurnDir.UTURN, extractTurnDirection("300 ม.", "กลับรถข้างหน้า"))
+        assertEquals("ถนนหมายเลข 2016", extractRoadBadgeLabel("2016", emptyList(), "400 ม.", "ถนนหมายเลข 2016"))
+
+        // Straight road continues north past 400m, while priority Highway 2016 branches 90 deg east at 400m (~0.0036 deg lat)
+        val mainNorth = RoadSeg(listOf(GeoPt(17.3000, 101.7000), GeoPt(17.3100, 101.7000)), rank = 2, priority = false)
+        val hwy2016East = RoadSeg(listOf(GeoPt(17.3036, 101.7000), GeoPt(17.3036, 101.7120)), rank = 3, priority = true)
+        val hint = TurnHint(distMeters = 400.0, dir = TurnDir.UNKNOWN, hasPriorityTarget = true)
+        val traced = traceForwardRoad(GeoPt(17.3000, 101.7000), headingDeg = 0.0, segments = listOf(mainNorth, hwy2016East), turnHint = hint)
+        assertTrue(traced.size >= 3)
+        // Must turn east onto Highway 2016 instead of going straight north
+        assertTrue(traced.last().lon > 101.7100)
+
+        // Split route cleanly at 350m for congestion highlight
+        val (front, tail) = splitRouteAtDistance(traced, 350.0)
+        assertTrue(front.size >= 2 && tail.size >= 2)
+        assertEquals(front.last().lat, tail.first().lat, 1e-6)
+        assertEquals(front.last().lon, tail.first().lon, 1e-6)
+
+        // ETA + GPS traffic congestion estimation (14 min / 5.4 km = ~23.1 km/h + slow 3 km/h GPS -> HEAVY red)
+        val avg = parseEtaAvgSpeedKmh("14 นาที · 5.4 กม. · จะมาถึง 16:27 น.")!!
+        assertEquals(23.14, avg, 0.2)
+        assertEquals(TrafficLevel.HEAVY, estimateTrafficLevel(3, "14 นาที · 5.4 กม. · จะมาถึง 16:27 น."))
+        assertEquals(TrafficLevel.MODERATE, estimateTrafficLevel(24, "14 นาที · 5.4 กม. · จะมาถึง 16:27 น."))
+        assertEquals(TrafficLevel.FREE, estimateTrafficLevel(68, "10 นาที · 11.2 กม. · จะมาถึง 16:23 น."))
+
+        // TomTom live traffic tile URL validation
+        assertEquals(
+            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?tileSize=256&key=MyTestKey1234",
+            buildTomTomTrafficTileUrl(" MyTestKey1234 ", light = true),
+        )
+        assertEquals(
+            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/{z}/{x}/{y}.png?tileSize=256&key=MyTestKey1234",
+            buildTomTomTrafficTileUrl("MyTestKey1234", light = false),
+        )
+        assertNull(buildTomTomTrafficTileUrl("", light = true))
+    }
 }

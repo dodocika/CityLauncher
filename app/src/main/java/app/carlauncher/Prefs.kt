@@ -199,6 +199,25 @@ class Prefs(context: Context) {
         sp.edit { putBoolean("map_car_icon", car) }
     }
 
+    /** Show traffic congestion colors on the route and TomTom live traffic overlay when configured. */
+    var mapTraffic by mutableStateOf(sp.getBoolean("map_traffic", true))
+        private set
+
+    fun chooseMapTraffic(on: Boolean) {
+        mapTraffic = on
+        sp.edit { putBoolean("map_traffic", on) }
+    }
+
+    /** Optional free personal TomTom Developer API key for live traffic flow tiles across all roads. */
+    var tomtomKey by mutableStateOf(sp.getString("tomtom_key", "") ?: "")
+        private set
+
+    fun chooseTomTomKey(key: String) {
+        val cleaned = key.trim()
+        tomtomKey = cleaned
+        sp.edit { putString("tomtom_key", cleaned) }
+    }
+
     var language: String
         get() = sp.getString("lang", "th")!!
         set(v) = sp.edit(commit = true) { putString("lang", v) } // the activity restarts right after

@@ -63,6 +63,8 @@ class SettingsActions(
     val setCarView: (CarView) -> Unit,
     val setMap3d: (Boolean) -> Unit,
     val setMapCarIcon: (Boolean) -> Unit,
+    val setMapTraffic: (Boolean) -> Unit,
+    val editTomTomKey: () -> Unit,
     val setLanguage: (String) -> Unit,
     val setHideBar: (Boolean) -> Unit,
     val setKeepRoute: (Boolean) -> Unit,
@@ -79,7 +81,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapDisplay: MapDisplayMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, map3d: Boolean, mapCarIcon: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapDisplay: MapDisplayMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, map3d: Boolean, mapCarIcon: Boolean, mapTraffic: Boolean, tomtomKey: String, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
         val carThumb = rememberPaintedCar(carModel.rearRes, carModel.rearMaskRes, carPaint)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
@@ -185,6 +187,28 @@ fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeM
                 Line(R.string.nav_icon) {
                     listOf(true to R.string.nav_icon_car, false to R.string.nav_icon_arrow).forEach { (car, name) ->
                         Choice(stringResource(name), car == mapCarIcon, accent) { act.setMapCarIcon(car) }
+                    }
+                }
+                Line(R.string.map_traffic) {
+                    listOf(true to R.string.auto_update_on, false to R.string.auto_update_off).forEach { (on, name) ->
+                        Choice(stringResource(name), on == mapTraffic, accent) { act.setMapTraffic(on) }
+                    }
+                }
+                if (mapTraffic) {
+                    Line(R.string.tomtom_traffic_key) {
+                        val hasKey = buildTomTomTrafficTileUrl(tomtomKey, true) != null
+                        Pill(
+                            stringResource(if (hasKey) R.string.tomtom_key_edit else R.string.tomtom_key_set),
+                            if (hasKey) Tile else accent.color,
+                            if (hasKey) Ink else accent.on,
+                            onClick = act.editTomTomKey,
+                        )
+                        val status = if (hasKey) {
+                            stringResource(R.string.tomtom_key_connected, tomtomKey.trim().takeLast(4))
+                        } else {
+                            stringResource(R.string.tomtom_key_free_mode)
+                        }
+                        Txt(status, 26, Dim)
                     }
                 }
             }

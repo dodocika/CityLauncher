@@ -254,7 +254,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, onRight = prefs.mapLayout == MapLayout.RIGHT_RUDDER)) {
                         Home(
-                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapDisplay, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.map3d, prefs.mapCarIcon, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
+                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapDisplay, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.map3d, prefs.mapCarIcon, prefs.mapTraffic, prefs.tomtomKey, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
                             HomeActions(
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
                                 openPlayer = { openPlayer(apps) { openSlot(YT_MUSIC) } },
@@ -288,10 +288,10 @@ class MainActivity : ComponentActivity() {
                             Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
                             is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
                             Page.Settings -> SettingsSheet(
-                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapDisplay, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.map3d, prefs.mapCarIcon, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
+                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapDisplay, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.map3d, prefs.mapCarIcon, prefs.mapTraffic, prefs.tomtomKey, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
                                 SettingsActions(
                                     openGarage = { page = Page.Garage },
-                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapDisplay = prefs::chooseMapDisplay, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMap3d = prefs::chooseMap3d, setMapCarIcon = prefs::chooseMapCarIcon, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
+                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapDisplay = prefs::chooseMapDisplay, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMap3d = prefs::chooseMap3d, setMapCarIcon = prefs::chooseMapCarIcon, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
                                     setAutoUpdate = { on ->
                                         prefs.chooseAutoUpdate(on)
                                         if (on && model.status.net != Net.NONE) {
@@ -330,6 +330,43 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goHome() { page = Page.Home }
+
+    private fun showTomTomKeyDialog() {
+        val input = android.widget.EditText(this).apply {
+            setSingleLine(true)
+            hint = getString(R.string.tomtom_dialog_hint)
+            setText(prefs.tomtomKey)
+            setSelection(text.length)
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            val pad = (24 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.tomtom_dialog_title)
+            .setMessage(R.string.tomtom_dialog_msg)
+            .setView(box)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val value = input.text?.toString()?.trim().orEmpty()
+                prefs.chooseTomTomKey(value)
+                message(if (buildTomTomTrafficTileUrl(value, true) != null) R.string.tomtom_saved else R.string.tomtom_cleared)
+            }
+            .setNeutralButton(R.string.tomtom_paste, null)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
+                if (clip.isNotEmpty()) {
+                    input.setText(clip)
+                    input.setSelection(clip.length)
+                }
+            }
+        }
+        dialog.show()
+    }
 
     private fun installPendingUpdate() {
         if (!model.updater.canRequestInstall()) {

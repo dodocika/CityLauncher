@@ -151,4 +151,21 @@
     <string name="update_retry">ลองใหม่</string>
     <string name="update_allow_unknown">กรุณาเปิดสิทธิ์ติดตั้งแอปที่ไม่รู้จัก แล้วกดย้อนกลับ</string>
     <string name="update_install_failed">เปิดหน้าติดตั้งไม่สำเร็จ</string>
+    <string name="map_traffic">เส้นจราจรรถติด</string>
+    <string name="tomtom_traffic_key">คีย์จราจร TomTom (ฟรี)</string>
+    <string name="tomtom_key_set">ใส่คีย์ TomTom</string>
+    <string name="tomtom_key_edit">แก้ไขคีย์</string>
+    <string name="tomtom_key_connected">เชื่อมต่อแล้ว (••••%1$s)</string>
+    <string name="tomtom_key_free_mode">โหมดฟรี (สีรถติดตาม GPS/ETA)</string>
+    <string name="tomtom_dialog_title">คีย์จราจร TomTom (ฟรี)</string>
+    <string name="tomtom_dialog_msg">สมัครฟรี (ไม่ต้องใช้บัตร) ที่ developer.tomtom.com เพื่อเปิดเส้นจราจรเรียลไทม์ทั่วไทย หรือเว้นว่างเพื่อใช้โหมดฟรีจาก GPS/ETA</string>
+    <string name="tomtom_dialog_hint">วาง TomTom API Key ที่นี่</string>
+    <string name="tomtom_paste">วางจากคลิปบอร์ด</string>
+    <string name="save">บันทึก</string>
+    <string name="cancel">ยกเลิก</string>
+    <string name="tomtom_saved">บันทึกคีย์จราจรเรียบร้อย</string>
+    <string name="tomtom_cleared">สลับเป็นโหมดจราจรฟรี (GPS/ETA) แล้ว</string>
+    <string name="traffic_heavy">รถติด</string>
+    <string name="traffic_moderate">ชะลอตัว</string>
+    <string name="traffic_live">จราจรสด</string>
 </resources>
