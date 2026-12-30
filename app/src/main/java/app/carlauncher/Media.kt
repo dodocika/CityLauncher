@@ -1,6 +1,5 @@
 package app.carlauncher
 
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -9,6 +8,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.app.NotificationManagerCompat
 
 /** Reads active media sessions and live turn-by-turn guidance from Google Maps navigation notifications. */
 class MediaAccess : NotificationListenerService() {
@@ -61,7 +62,7 @@ fun choosePlayer(players: List<Pair<Boolean, String?>>, current: Int = -1): Int 
 
 class Media(private val context: Context) {
     private val component = ComponentName(context, MediaAccess::class.java)
-    private val sessions = context.getSystemService(MediaSessionManager::class.java)
+    private val sessions: MediaSessionManager? = runCatching { context.getSystemService(MediaSessionManager::class.java) }.getOrNull()
     private var controller: MediaController? = null
     private var watched = emptyList<MediaController>()
     private var started = false
@@ -78,27 +79,39 @@ class Media(private val context: Context) {
         override fun onSessionDestroyed() = refresh()
     }
 
+    private fun checkListenerAccess(): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            context.getSystemService(android.app.NotificationManager::class.java)
+                ?.isNotificationListenerAccessGranted(component) == true
+        } else {
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        }
+    }.getOrDefault(false)
+
     fun start() {
-        hasAccess = context.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component)
+        hasAccess = checkListenerAccess()
         if (!hasAccess) {
             stop()
             controller = null
             now = null
         }
+        val mgr = sessions ?: return
         if (!hasAccess || started) return
         try {
-            sessions.addOnActiveSessionsChangedListener(onSessions, component)
+            mgr.addOnActiveSessionsChangedListener(onSessions, component)
             started = true
-            watch(sessions.getActiveSessions(component))
+            watch(mgr.getActiveSessions(component))
         } catch (_: SecurityException) { // access was withdrawn in between
+            hasAccess = false
+        } catch (_: Throwable) {
             hasAccess = false
         }
     }
 
     fun stop() {
         if (!started) return
-        sessions.removeOnActiveSessionsChangedListener(onSessions)
-        watched.forEach { it.unregisterCallback(callback) }
+        runCatching { sessions?.removeOnActiveSessionsChangedListener(onSessions) }
+        watched.forEach { runCatching { it.unregisterCallback(callback) } }
         watched = emptyList()
         started = false
     }

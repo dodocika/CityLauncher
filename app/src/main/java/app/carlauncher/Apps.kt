@@ -84,7 +84,7 @@ fun Context.openMaps() {
  * Works on head units that allow freeform windows; falls back cleanly to standard launch otherwise.
  */
 fun Context.openMapsInBounds(bounds: Rect) {
-    if (bounds.isEmpty) return openMaps()
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N || bounds.isEmpty) return openMaps()
     fun mapsIntent() = (packageManager.getLaunchIntentForPackage("com.google.android.apps.maps")
         ?: Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q="))).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)

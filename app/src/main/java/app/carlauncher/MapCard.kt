@@ -50,48 +50,56 @@ import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point as MapPoint
 
 /** A map in our own style that follows the screen's lifecycle. [ready] runs once, when layers can be added. */
+@android.annotation.SuppressLint("Range")
 @Composable
-fun rememberMapView(gestures: Boolean, light: Boolean = false, onDrawn: () -> Unit = {}, ready: (MapLibreMap, Style) -> Unit): MapView {
+fun rememberMapView(gestures: Boolean, light: Boolean = false, onDrawn: () -> Unit = {}, ready: (MapLibreMap, Style) -> Unit): MapView? {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val initialUri = if (light) "asset://map_light.json" else "asset://map.json"
     val initialBg = if (light) 0xFFE7ECF2.toInt() else 0xFF121317.toInt()
     val view = remember {
-        MapLibre.getInstance(context)
-        val options = MapLibreMapOptions.createFromAttributes(context)
-            .textureMode(true) // a SurfaceView would ignore the card's rounded corners
-            .compassEnabled(false).logoEnabled(false).attributionEnabled(false)
-            .foregroundLoadColor(initialBg)
-            .camera(CameraPosition.Builder().target(LatLng(13.5, 101.0)).zoom(4.5).build())
-        MapView(context, options).apply {
-            onCreate(null)
-            addOnDidFinishRenderingMapListener { complete -> if (complete) onDrawn() }
-            getMapAsync { map ->
-                map.uiSettings.setAllGesturesEnabled(gestures)
-                // Unlock steeper 3D driving perspective (default MapLibre cap is 60 deg)
-                map.setMaxPitchPreference(75.0)
-                // our own copy of the style: right colours from the first frame, and nothing to wait for on a slow hotspot
-                map.setStyle(Style.Builder().fromUri(initialUri)) { ready(map, it) }
+        runCatching {
+            MapLibre.getInstance(context)
+            val options = MapLibreMapOptions.createFromAttributes(context)
+                .textureMode(true) // a SurfaceView would ignore the card's rounded corners
+                .compassEnabled(false).logoEnabled(false).attributionEnabled(false)
+                .foregroundLoadColor(initialBg)
+                .camera(CameraPosition.Builder().target(LatLng(13.5, 101.0)).zoom(4.5).build())
+            MapView(context, options).apply {
+                onCreate(null)
+                addOnDidFinishRenderingMapListener { complete -> if (complete) onDrawn() }
+                getMapAsync { map ->
+                    map.uiSettings.setAllGesturesEnabled(gestures)
+                    // Unlock steeper 3D driving perspective (default MapLibre cap is 60 deg)
+                    map.setMaxPitchPreference(75.0)
+                    // our own copy of the style: right colours from the first frame, and nothing to wait for on a slow hotspot
+                    map.setStyle(Style.Builder().fromUri(initialUri)) { ready(map, it) }
+                }
             }
-        }
+        }.getOrNull()
     }
-    DisposableEffect(lifecycle) {
+    DisposableEffect(lifecycle, view) {
+        val v = view ?: return@DisposableEffect onDispose {}
         val observer = LifecycleEventObserver { _, e ->
-            when (e) {
-                Lifecycle.Event.ON_START -> view.onStart()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> view.onStop()
-                else -> {}
+            runCatching {
+                when (e) {
+                    Lifecycle.Event.ON_START -> v.onStart()
+                    Lifecycle.Event.ON_RESUME -> v.onResume()
+                    Lifecycle.Event.ON_PAUSE -> v.onPause()
+                    Lifecycle.Event.ON_STOP -> v.onStop()
+                    else -> {}
+                }
             }
         }
         lifecycle.addObserver(observer)
         onDispose {
             lifecycle.removeObserver(observer)
             // closing a page destroys the view while the screen lives on, so walk it down first
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
-            view.onDestroy()
+            runCatching {
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) v.onPause()
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) v.onStop()
+                v.onDestroy()
+            }
         }
     }
     return view
@@ -423,16 +431,18 @@ fun LiveMap(
     LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, showTraffic, trafficLevel, routeTick) {
         val m = map ?: return@LaunchedEffect
         val s = style ?: return@LaunchedEffect
-        if (s.isFullyLoaded) updateTracedRoute(m, s, view, location, nav, light, showTraffic, trafficLevel)
+        val v = view ?: return@LaunchedEffect
+        if (s.isFullyLoaded) updateTracedRoute(m, s, v, location, nav, light, showTraffic, trafficLevel)
     }
     // Lower car position (78% down in 3D, 62% down in 2D) so the road ahead fills the screen like Google Maps
     val puckBias = if (is3d) 0.56f else 0.24f
+    @android.annotation.SuppressLint("Range")
     LaunchedEffect(location, map, zoom, is3d, boxHeightPx) {
         val m = map ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
         val far = m.cameraPosition.zoom < 10
         val heading = if (l.hasBearing() && l.speed > 2f) l.bearing.toDouble() else m.cameraPosition.bearing
-        val hPx = if (boxHeightPx > 0) boxHeightPx else view.height
+        val hPx = if (boxHeightPx > 0) boxHeightPx else (view?.height ?: 0)
         val topPad = if (hPx > 0) hPx * puckBias.toDouble() else 0.0
         val update = CameraUpdateFactory.newCameraPosition(
             CameraPosition.Builder()
@@ -450,7 +460,11 @@ fun LiveMap(
     val noteColor = if (light) Color(0xFF4A505C) else Dim
     val horizonTop = if (light) Color(0xE0CFE3FA) else Color(0xE80B0E16)
     Box(modifier.background(bg).onSizeChanged { boxHeightPx = it.height }) {
-        AndroidView({ view }, Modifier.fillMaxSize())
+        if (view != null) {
+            AndroidView({ view }, Modifier.fillMaxSize())
+        } else {
+            Txt(stringResource(R.string.map_offline), 28, noteColor, Modifier.align(Alignment.Center))
+        }
         // Atmospheric horizon mist along the top edge in deep 70-degree 3D driving view
         if (is3d) {
             Box(

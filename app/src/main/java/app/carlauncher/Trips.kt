@@ -59,11 +59,17 @@ fun indexAt(points: List<Point>, fraction: Float): Int {
 
 /** One line per reading, with both local and UTC time so the file explains itself. */
 fun tripCsv(points: List<Point>, zone: TimeZone): String {
-    val local = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply { timeZone = zone }
+    val local = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.US).apply { timeZone = zone }
     val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    fun isoLocal(t: Long): String {
+        val raw = local.format(Date(t))
+        return if (raw.length > 5 && (raw[raw.length - 5] == '+' || raw[raw.length - 5] == '-')) {
+            raw.substring(0, raw.length - 2) + ":" + raw.substring(raw.length - 2)
+        } else raw
+    }
     return buildString {
         append("time_local,time_utc_gps,latitude,longitude,speed_kmh,position_error_m\n")
-        points.forEach { append(String.format(Locale.US, "%s,%s,%.6f,%.6f,%.1f,%.0f\n", local.format(Date(it.t)), utc.format(Date(it.t)), it.lat, it.lon, it.kmh, it.accuracy)) }
+        points.forEach { append(String.format(Locale.US, "%s,%s,%.6f,%.6f,%.1f,%.0f\n", isoLocal(it.t), utc.format(Date(it.t)), it.lat, it.lon, it.kmh, it.accuracy)) }
     }
 }
 

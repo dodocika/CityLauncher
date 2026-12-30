@@ -102,17 +102,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        drive.start()
-        media.start()
-        model.status.start()
+        runCatching { drive.start() }
+        runCatching { media.start() }
+        runCatching { model.status.start() }
     }
 
     override fun onResume() {
         super.onResume()
-        recordTrips()
-        CarStart.front(this, true)
-        isHome = isOurHome()
-        opensItself = Settings.canDrawOverlays(this)
+        runCatching { recordTrips() }
+        runCatching { CarStart.front(this, true) }
+        isHome = runCatching { isOurHome() }.getOrDefault(false)
+        opensItself = runCatching { Settings.canDrawOverlays(this) }.getOrDefault(false)
         if (pendingInstallAfterPerm && model.updater.canRequestInstall() && model.updater.state is UpdateState.ReadyToInstall) {
             pendingInstallAfterPerm = false
             model.updater.install(this)
@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        CarStart.front(this, false)
+        runCatching { CarStart.front(this, false) }
     }
 
     // not onUserInteraction: Android also calls that when another screen covers ours
@@ -132,9 +132,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        drive.stop()
-        media.stop()
-        model.status.stop()
+        runCatching { drive.stop() }
+        runCatching { media.stop() }
+        runCatching { model.status.stop() }
     }
 
     private fun recordTrips() {

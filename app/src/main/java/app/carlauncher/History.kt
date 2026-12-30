@@ -227,7 +227,11 @@ private fun RouteMap(points: List<Point>, at: Point, modifier: Modifier) {
         style = s
     }
     LaunchedEffect(style, at) { style?.getSourceAs<GeoJsonSource>("at")?.setGeoJson(MapPoint.fromLngLat(at.lon, at.lat)) }
-    AndroidView({ view }, modifier)
+    if (view != null) {
+        AndroidView({ view }, modifier)
+    } else {
+        Box(modifier.background(Tile), Alignment.Center) { Txt(stringResource(R.string.map_offline), 28, Dim) }
+    }
 }
 
 /** Lines of one speed colour each, joined end to end; a lost signal leaves a hole rather than an invented road. */
