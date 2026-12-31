@@ -133,14 +133,24 @@ class LogicTest {
         val tz = java.util.TimeZone.getTimeZone("Asia/Bangkok")
         val noon = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 29, 12, 0, 0) }.timeInMillis
         val lateAfternoon = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 29, 17, 10, 0) }.timeInMillis
+        val earlyEvening = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 31, 18, 40, 0) }.timeInMillis
         val night = java.util.Calendar.getInstance(tz).apply { set(2026, 11, 29, 19, 30, 0) }.timeInMillis
         // Wang Saphung, Loei
         assertTrue(isDaylightNow(17.30, 101.77, noon, tz))
         assertTrue(isDaylightNow(17.30, 101.77, lateAfternoon, tz))
+        assertEquals(false, isDaylightNow(17.30, 101.77, earlyEvening, tz))
         assertEquals(false, isDaylightNow(17.30, 101.77, night, tz))
         // Fallback without GPS
         assertTrue(isDaylightNow(null, null, noon, tz))
+        assertEquals(false, isDaylightNow(null, null, earlyEvening, tz))
         assertEquals(false, isDaylightNow(null, null, night, tz))
+
+        // Clear-sky weather automatically flips between day and night icons/labels with solar daylight
+        val clearDay = Weather(24, R.string.wx_clear, 69)
+        assertEquals(R.string.wx_clear_night, clearDay.forDaylight(false).textRes)
+        assertEquals(Icons.ScreenOff, clearDay.forDaylight(false).icon)
+        assertEquals(R.string.wx_clear, clearDay.forDaylight(false).forDaylight(true).textRes)
+        assertEquals(R.string.wx_cloudy, Weather(24, R.string.wx_cloudy, 69).forDaylight(false).textRes)
     }
 
     @Test fun garageCatalogAndPaintShaderWorkCleanly() {

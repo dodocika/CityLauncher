@@ -68,6 +68,10 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(1_000); tick++ } }
     val kmh = remember(drive.location, tick) { drive.location?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) } }
+    val isDaylight = remember(drive.location?.latitude, drive.location?.longitude, tick / 60) {
+        isDaylightNow(drive.location?.latitude, drive.location?.longitude)
+    }
+    val displayWeather = remember(drive.weather, isDaylight) { drive.weather?.forDaylight(isDaylight) }
 
     Box(Modifier.fillMaxSize()) {
         when (mapLayout) {
@@ -81,7 +85,7 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                         sceneStyle = carScene,
                         accent = accent,
                         nightSky = nightSky,
-                        weather = drive.weather,
+                        weather = displayWeather,
                         location = drive.location,
                         ready = drive.ready,
                         kmh = kmh,
@@ -95,7 +99,7 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                 // Right column: Weather + Trip + Clock row on top, maximized live map card below
                 Column(Modifier.padding(start = 660.dp, end = 40.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(18.dp)) {
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.Top) {
-                        WeatherCard(drive.weather, act.refreshWeather)
+                        WeatherCard(displayWeather, isDaylight, act.refreshWeather)
                         TripCard(trip, act)
                         Spacer(Modifier.weight(1f))
                         Clock(drive.place, status, barShown, Modifier.padding(top = 4.dp, end = 8.dp))
@@ -113,7 +117,7 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                         sceneStyle = carScene,
                         accent = accent,
                         nightSky = nightSky,
-                        weather = drive.weather,
+                        weather = displayWeather,
                         location = drive.location,
                         ready = drive.ready,
                         kmh = kmh,
@@ -124,14 +128,14 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                     Music(media, accent, act, compact = true)
                 }
                 Column(Modifier.padding(start = 546.dp, end = 16.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
-                    CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
+                    CompactTopBar(displayWeather, isDaylight, trip, drive.place, status, barShown, act)
                     MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
             }
             MapLayout.RIGHT_RUDDER -> {
                 // Calibrated to TQ10 Right Rudder: Maps PIP x<=1453, Car + Music x=1470..1984, Top bar y=8..90 (clears Maps y>=101)
                 Column(Modifier.padding(start = 16.dp, end = 546.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
-                    CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
+                    CompactTopBar(displayWeather, isDaylight, trip, drive.place, status, barShown, act)
                     MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
                 Column(Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = top, bottom = bottomGap).width(514.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
@@ -142,7 +146,7 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                         sceneStyle = carScene,
                         accent = accent,
                         nightSky = nightSky,
-                        weather = drive.weather,
+                        weather = displayWeather,
                         location = drive.location,
                         ready = drive.ready,
                         kmh = kmh,
@@ -207,7 +211,7 @@ fun Modifier.studio(accent: Color, onRight: Boolean = false): Modifier {
  * and Clock sit 100% ABOVE the TQ10 floating Google Maps window (which starts around y=96-101dp).
  */
 @Composable
-private fun CompactTopBar(weather: Weather?, trip: Trip?, place: Place?, status: Status, barShown: Boolean, act: HomeActions) {
+private fun CompactTopBar(weather: Weather?, isDaylight: Boolean, trip: Trip?, place: Place?, status: Status, barShown: Boolean, act: HomeActions) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(60_000 - System.currentTimeMillis() % 60_000) } }
     val locale = androidx.core.os.ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: java.util.Locale.getDefault()
@@ -220,14 +224,14 @@ private fun CompactTopBar(weather: Weather?, trip: Trip?, place: Place?, status:
             Alignment.CenterVertically,
         ) {
             if (weather != null) {
-                WeatherArtwork(weather.textRes, Modifier.size(48.dp))
+                WeatherArtwork(weather.textRes, Modifier.size(48.dp), isDaylight = isDaylight)
                 BasicText("${weather.celsius}°", style = TextStyle(color = Ink, fontSize = 42.sp, lineHeight = 42.sp, fontFamily = Digits))
                 Column {
                     Txt(stringResource(weather.textRes), 21, Ink, bold = true)
                     Txt(weather.humidity?.let { stringResource(R.string.humidity, it) }.orEmpty(), 18, Dim)
                 }
             } else {
-                Glyph(Icons.Sun, null, 32, Dim)
+                Glyph(if (isDaylight) Icons.Sun else Icons.ScreenOff, null, 32, Dim)
                 Txt(stringResource(R.string.weather), 22, Dim)
             }
         }
@@ -312,10 +316,10 @@ private fun InfoCard(icon: ImageVector, title: String, footer: String?, modifier
 private fun Big(text: String) = BasicText(text, style = TextStyle(color = Ink, fontSize = 94.sp, lineHeight = 94.sp, fontFamily = Digits))
 
 @Composable
-private fun WeatherCard(weather: Weather?, onRefresh: () -> Unit) {
+private fun WeatherCard(weather: Weather?, isDaylight: Boolean, onRefresh: () -> Unit) {
     Column(Modifier.size(410.dp, 224.dp).card(34).tap(34, stringResource(R.string.weather), onClick = onRefresh).padding(horizontal = 28.dp, vertical = 18.dp), Arrangement.SpaceBetween) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Glyph(weather?.icon ?: Icons.Sun, null, 40, Dim)
+            Glyph(weather?.icon ?: if (isDaylight) Icons.Sun else Icons.ScreenOff, null, 40, Dim)
             Txt(stringResource(R.string.weather), 30, Dim)
         }
         if (weather == null) {
@@ -325,7 +329,7 @@ private fun WeatherCard(weather: Weather?, onRefresh: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Big("${weather.celsius}°")
                 Spacer(Modifier.weight(1f))
-                WeatherArtwork(weather.textRes, Modifier.size(102.dp))
+                WeatherArtwork(weather.textRes, Modifier.size(102.dp), isDaylight = isDaylight)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Txt(weather.humidity?.let { stringResource(R.string.humidity, it) }.orEmpty(), 26, Dim)

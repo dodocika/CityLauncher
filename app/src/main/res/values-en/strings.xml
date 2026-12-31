@@ -37,7 +37,7 @@
     <string name="stop_home">Go back to the old home screen</string>
     <string name="unit_settings">Head unit settings</string>
     <string name="credits">Map © OpenStreetMap, OpenMapTiles, OpenFreeMap · Weather Open-Meteo.com · PM2.5 Air4Thai (PCD)</string>
-    <string name="wx_clear">Sunny</string>
+    <string name="wx_clear">Clear</string>
     <string name="wx_clear_night">Clear</string>
     <string name="wx_cloudy">Cloudy</string>
     <string name="wx_fog">Fog</string>

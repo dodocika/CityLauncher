@@ -21,7 +21,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.exp
@@ -37,6 +36,13 @@ data class Weather(val celsius: Int, val textRes: Int, val humidity: Int? = null
         R.string.wx_storm -> Icons.Storm
         R.string.wx_snow -> Icons.Snow
         else -> Icons.Cloud
+    }
+
+    /** Keeps clear-sky day/night icon and wording synced with real solar daylight even between refreshes. */
+    fun forDaylight(isDaylight: Boolean): Weather = when {
+        textRes == R.string.wx_clear && !isDaylight -> copy(textRes = R.string.wx_clear_night)
+        textRes == R.string.wx_clear_night && isDaylight -> copy(textRes = R.string.wx_clear)
+        else -> this
     }
 }
 
@@ -99,10 +105,11 @@ class Drive(private val context: Context) {
         val movedFar = weatherLocation == null || l.distanceTo(weatherLocation!!) >= 5_000f
         if (!force && weather != null && !movedFar && now - weatherAt < 10 * 60_000) return
         val fresh = withContext(Dispatchers.IO) {
-            val day = isLocalDaytime()
-            runCatching { fetchMetarWeather(l.latitude, l.longitude, day) }.getOrNull()
+            val day = isDaylightNow(l.latitude, l.longitude)
+            val fetched = runCatching { fetchMetarWeather(l.latitude, l.longitude, day) }.getOrNull()
                 ?: runCatching { fetchWeather(l.latitude, l.longitude) }.getOrNull()
                 ?: runCatching { fetchMetNorwayWeather(l.latitude, l.longitude, day) }.getOrNull()
+            fetched?.forDaylight(day)
         }
         if (fresh != null) {
             weather = fresh
@@ -144,11 +151,6 @@ fun speedKmh(metersPerSecond: Float, hasSpeed: Boolean, ageMs: Long): Int? = whe
     !hasSpeed || ageMs > 5_000 -> null
     metersPerSecond < 0.8f -> 0
     else -> (metersPerSecond * 3.6f).roundToInt()
-}
-
-private fun isLocalDaytime(): Boolean {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-    return hour in 6..18
 }
 
 private fun fetchMetarWeather(lat: Double, lon: Double, day: Boolean): Weather? {

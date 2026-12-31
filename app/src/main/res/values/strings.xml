@@ -37,7 +37,7 @@
     <string name="stop_home">กลับไปใช้หน้าโฮมเดิม</string>
     <string name="unit_settings">ตั้งค่าเครื่อง</string>
     <string name="credits">แผนที่ © OpenStreetMap, OpenMapTiles, OpenFreeMap · อากาศ Open-Meteo.com · ฝุ่น Air4Thai กรมควบคุมมลพิษ</string>
-    <string name="wx_clear">แดดจัด</string>
+    <string name="wx_clear">แจ่มใส</string>
     <string name="wx_clear_night">ฟ้าโปร่ง</string>
     <string name="wx_cloudy">มีเมฆ</string>
     <string name="wx_fog">มีหมอก</string>

@@ -40,16 +40,16 @@ fun formatDashboardDate(now: Date, locale: Locale): String {
 
 /** Vivid, colorful weather illustration for the hero WeatherCard. */
 @Composable
-fun WeatherArtwork(textRes: Int, modifier: Modifier = Modifier) {
+fun WeatherArtwork(textRes: Int, modifier: Modifier = Modifier, isDaylight: Boolean = true) {
     Canvas(modifier) {
         when (textRes) {
-            R.string.wx_clear -> drawSun(center, size.minDimension * 0.48f)
+            R.string.wx_clear -> if (isDaylight) drawSun(center, size.minDimension * 0.48f) else drawMoonNight()
             R.string.wx_clear_night -> drawMoonNight()
             R.string.wx_rain -> drawRainCloud()
             R.string.wx_storm -> drawStormCloud()
             R.string.wx_fog -> drawFogCloud()
             R.string.wx_snow -> drawSnowCloud()
-            else -> drawPartlyCloudy()
+            else -> if (isDaylight) drawPartlyCloudy() else drawPartlyCloudyNight()
         }
     }
 }
@@ -180,6 +180,37 @@ private fun DrawScope.drawPartlyCloudy() {
     val h = size.height
     drawSun(Offset(w * 0.64f, h * 0.34f), size.minDimension * 0.28f)
     drawCloud(w * 0.46f, h * 0.58f, size.minDimension * 0.52f)
+}
+
+private fun DrawScope.drawPartlyCloudyNight() {
+    val w = size.width
+    val h = size.height
+    val c = Offset(w * 0.66f, h * 0.34f)
+    val r = size.minDimension * 0.22f
+    drawCircle(
+        Brush.radialGradient(0f to Color(0x4480B8FF), 1f to Color.Transparent, center = c, radius = r * 1.5f),
+        r * 1.5f,
+        c,
+    )
+    val moon = Path.combine(
+        PathOperation.Difference,
+        Path().apply { addOval(androidx.compose.ui.geometry.Rect(c.x - r, c.y - r, c.x + r, c.y + r)) },
+        Path().apply {
+            val cut = Offset(c.x + r * 0.42f, c.y - r * 0.26f)
+            val cr = r * 0.86f
+            addOval(androidx.compose.ui.geometry.Rect(cut.x - cr, cut.y - cr, cut.x + cr, cut.y + cr))
+        },
+    )
+    drawPath(
+        moon,
+        Brush.linearGradient(
+            listOf(Color(0xFFFFF3B0), Color(0xFFFFCA3A)),
+            start = Offset(c.x - r, c.y - r),
+            end = Offset(c.x + r, c.y + r),
+        ),
+    )
+    drawStar(Offset(w * 0.86f, h * 0.22f), w * 0.055f, Color(0xFFFFF59D))
+    drawCloud(w * 0.46f, h * 0.60f, size.minDimension * 0.52f, dark = true)
 }
 
 private fun DrawScope.drawRainCloud() {
