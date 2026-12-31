@@ -374,6 +374,7 @@ fun LiveMap(
     light: Boolean = true,
     is3d: Boolean = true,
     carIcon: Boolean = true,
+    carBase: CarBaseStyle = CarBaseStyle.COMPASS,
     showTraffic: Boolean = true,
     tomtomKey: String = "",
     trafficLevel: TrafficLevel = TrafficLevel.FREE,
@@ -389,6 +390,7 @@ fun LiveMap(
     var late by remember { mutableStateOf(false) }
     var routeTick by remember { mutableIntStateOf(0) }
     var lastRenderMs by remember { mutableLongStateOf(0L) }
+    var cameraHeading by remember { mutableFloatStateOf(0f) }
     val view = rememberMapView(
         gestures = false,
         light = light,
@@ -442,6 +444,7 @@ fun LiveMap(
         val l = location ?: return@LaunchedEffect
         val far = m.cameraPosition.zoom < 10
         val heading = if (l.hasBearing() && l.speed > 2f) l.bearing.toDouble() else m.cameraPosition.bearing
+        cameraHeading = heading.toFloat()
         val hPx = if (boxHeightPx > 0) boxHeightPx else (view?.height ?: 0)
         val topPad = if (hPx > 0) hPx * puckBias.toDouble() else 0.0
         val update = CameraUpdateFactory.newCameraPosition(
@@ -486,13 +489,26 @@ fun LiveMap(
         } else if (location != null) {
             val puckAlign = BiasAlignment(0f, puckBias)
             if (carIcon) {
-                MapCarMarker(
-                    carModel = carModel,
-                    carPaint = carPaint,
-                    is3d = is3d,
-                    night = !light,
-                    modifier = Modifier.align(puckAlign).size(if (is3d) 118.dp else 92.dp),
-                )
+                val baseSize = if (is3d) 172.dp else 138.dp
+                val carSize = if (is3d) 114.dp else 90.dp
+                Box(Modifier.align(puckAlign).size(baseSize), Alignment.Center) {
+                    if (carBase != CarBaseStyle.NONE) {
+                        MapCarBaseOverlay(
+                            style = carBase,
+                            accent = accent.color,
+                            headingDeg = cameraHeading,
+                            light = light,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    MapCarMarker(
+                        carModel = carModel,
+                        carPaint = carPaint,
+                        is3d = is3d,
+                        night = !light,
+                        modifier = Modifier.size(carSize),
+                    )
+                }
             } else {
                 Box(Modifier.align(puckAlign).size(116.dp).background(accent.color.copy(alpha = 0.22f), CircleShape), Alignment.Center) {
                     Box(
@@ -510,6 +526,133 @@ fun LiveMap(
         }
         val credit = if (desiredTrafficUrl != null) "© OpenStreetMap · TomTom Traffic" else "© OpenStreetMap"
         Txt(credit, 20, noteColor, Modifier.align(Alignment.TopStart).padding(18.dp))
+    }
+}
+
+/**
+ * Compact ground base beneath the map car marker:
+ * - [CarBaseStyle.HIGHLIGHT]: sleek luminous highlight halo ring snugly sized around the car.
+ * - [CarBaseStyle.COMPASS]: compact automotive compass dial rotating live so N always points North.
+ */
+@Composable
+private fun MapCarBaseOverlay(
+    style: CarBaseStyle,
+    accent: Color,
+    headingDeg: Float,
+    light: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    when (style) {
+        CarBaseStyle.NONE -> Unit
+        CarBaseStyle.HIGHLIGHT -> Canvas(modifier) {
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.52f
+            val rOuter = size.minDimension * 0.48f
+            val rRing = size.minDimension * 0.37f
+            // Soft outer highlight aura
+            drawCircle(
+                Brush.radialGradient(
+                    0f to accent.copy(alpha = if (light) 0.32f else 0.42f),
+                    0.62f to accent.copy(alpha = if (light) 0.16f else 0.22f),
+                    1f to Color.Transparent,
+                    center = Offset(cx, cy),
+                    radius = rOuter,
+                ),
+                radius = rOuter,
+                center = Offset(cx, cy),
+            )
+            // Crisp highlight ring hugging the car
+            drawCircle(
+                color = accent.copy(alpha = if (light) 0.78f else 0.88f),
+                radius = rRing,
+                center = Offset(cx, cy),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.2f * density),
+            )
+            // Subtle bright inner rim
+            drawCircle(
+                color = Color.White.copy(alpha = if (light) 0.65f else 0.38f),
+                radius = rRing - 2.2f * density,
+                center = Offset(cx, cy),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.4f * density),
+            )
+        }
+        CarBaseStyle.COMPASS -> {
+            val dialFill = if (light) Color(0xDCEFF6FF) else Color(0xCC0F172A)
+            val rimColor = if (light) Color(0xFF475569) else Color(0xFF94A3B8)
+            val tickColor = if (light) Color(0x88334155) else Color(0x99CBD5E1)
+            val northColor = if (light) Color(0xFF1D4ED8) else Color(0xFF60A5FA)
+            val cardinalColor = if (light) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+            BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
+                val radiusDp = maxWidth * 0.39f
+                Canvas(Modifier.fillMaxSize()) {
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val r = size.minDimension * 0.45f
+                    val rInner = size.minDimension * 0.31f
+
+                    // Translucent compact compass disc
+                    drawCircle(dialFill, radius = r, center = Offset(cx, cy))
+                    drawCircle(
+                        rimColor.copy(alpha = 0.72f),
+                        radius = r,
+                        center = Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.0f * density),
+                    )
+                    drawCircle(
+                        rimColor.copy(alpha = 0.32f),
+                        radius = rInner,
+                        center = Offset(cx, cy),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.2f * density),
+                    )
+
+                    // Rotating degree ticks & cardinal spokes (-headingDeg keeps N pointing true North)
+                    withTransform({ rotate(-headingDeg, Offset(cx, cy)) }) {
+                        for (deg in 0 until 360 step 10) {
+                            val rad = Math.toRadians(deg.toDouble() - 90.0)
+                            val major = deg % 90 == 0
+                            val mid = deg % 30 == 0
+                            val innerFrac = when {
+                                major -> 0.70f
+                                mid -> 0.80f
+                                else -> 0.87f
+                            }
+                            val cosA = kotlin.math.cos(rad).toFloat()
+                            val sinA = kotlin.math.sin(rad).toFloat()
+                            drawLine(
+                                color = if (deg == 0) northColor else tickColor,
+                                start = Offset(cx + cosA * r * innerFrac, cy + sinA * r * innerFrac),
+                                end = Offset(cx + cosA * r * 0.96f, cy + sinA * r * 0.96f),
+                                strokeWidth = (if (major) 2.2f else 1.2f) * density,
+                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                            )
+                        }
+                        // Small North indicator arrow tip at top of compass ring
+                        val tipY = cy - r * 0.97f
+                        val northTri = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(cx, tipY - 5.5f * density)
+                            lineTo(cx - 5.0f * density, tipY + 2.5f * density)
+                            lineTo(cx + 5.0f * density, tipY + 2.5f * density)
+                            close()
+                        }
+                        drawPath(northTri, northColor)
+                    }
+                }
+                // Crisp upright N / E / S / W letters positioned around the rotating compass rim
+                val cardinals = listOf(0f to "N", 90f to "E", 180f to "S", 270f to "W")
+                for ((deg, label) in cardinals) {
+                    val rad = Math.toRadians((deg - headingDeg - 90f).toDouble())
+                    val ox = radiusDp * kotlin.math.cos(rad).toFloat()
+                    val oy = radiusDp * kotlin.math.sin(rad).toFloat()
+                    Txt(
+                        text = label,
+                        size = if (label == "N") 19 else 16,
+                        color = if (label == "N") northColor else cardinalColor,
+                        bold = true,
+                        modifier = Modifier.offset(x = ox, y = oy),
+                    )
+                }
+            }
+        }
     }
 }
 

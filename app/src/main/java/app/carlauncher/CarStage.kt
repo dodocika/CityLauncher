@@ -65,6 +65,7 @@ fun CarPanel(
 ) {
     val speedState = rememberUpdatedState(kmh ?: 0)
     val bearingState = rememberUpdatedState(if (location != null && location.hasBearing() && (kmh ?: 0) >= 3) location.bearing else null)
+    val navState = rememberUpdatedState(NavState.current)
     var roadPhase by remember { mutableFloatStateOf(0f) }
     var envSec by remember { mutableFloatStateOf(0f) }
     var radarPhase by remember { mutableFloatStateOf(0f) }
@@ -72,6 +73,7 @@ fun CarPanel(
     var bobPhase by remember { mutableFloatStateOf(0f) }
     var smoothSpeed by remember { mutableFloatStateOf(0f) }
     var smoothHeading by remember { mutableFloatStateOf(0f) }
+    var roadCurve by remember { mutableFloatStateOf(0f) }
 
     var phaseTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -107,12 +109,29 @@ fun CarPanel(
                             bobPhase = (bobPhase + dt * (3.5f + smoothSpeed * 0.075f)) % (2f * PI.toFloat())
                         }
 
-                        // Smooth shortest-arc compass heading
+                        // Smooth shortest-arc compass heading & lightweight road bend on curves
+                        var targetCurve = 0f
                         bearingState.value?.let { b ->
                             var diff = ((b - smoothHeading + 540f) % 360f) - 180f
                             if (diff < -180f) diff += 360f
                             smoothHeading = (smoothHeading + diff * (dt * 5f).coerceAtMost(1f) + 360f) % 360f
+                            if (smoothSpeed >= 5f) {
+                                targetCurve = (diff / 22f).coerceIn(-1f, 1f)
+                            }
                         }
+                        if (smoothSpeed >= 5f && abs(targetCurve) < 0.15f) {
+                            val nav = navState.value
+                            val dist = nav?.turnDistMeters
+                            if (dist != null && dist in 1.0..140.0) {
+                                targetCurve = when (nav.turnDir) {
+                                    TurnDir.LEFT -> -0.38f
+                                    TurnDir.RIGHT -> 0.38f
+                                    else -> targetCurve
+                                }
+                            }
+                        }
+                        roadCurve += (targetCurve - roadCurve) * (dt * 2.8f).coerceAtMost(1f)
+                        if (abs(roadCurve) < 0.004f && targetCurve == 0f) roadCurve = 0f
                     }
                     lastNs = now
                 }
@@ -151,6 +170,7 @@ fun CarPanel(
                 nightSky = nightSky,
                 roadPhase = roadPhase,
                 radarPhase = radarPhase,
+                roadCurve = roadCurve,
                 envSec = envSec,
                 stopped = stopped,
                 bobDp = bobDp,
@@ -300,6 +320,7 @@ private fun BoxScope.RearHighwayCardContent(
     nightSky: NightSky,
     roadPhase: Float,
     radarPhase: Float,
+    roadCurve: Float,
     envSec: Float,
     stopped: Boolean,
     bobDp: Float,
@@ -310,9 +331,9 @@ private fun BoxScope.RearHighwayCardContent(
         if (sceneStyle == CarSceneStyle.LIVING) {
             val horizonY = size.height * 0.44f
             drawLivingSkyAndHorizon(phase, weather, nightSky, envSec, horizonY)
-            drawLivingRearRoad(phase, weather, nightSky, accent, roadPhase, envSec, stopped, horizonY)
+            drawLivingRearRoad(phase, weather, nightSky, accent, roadPhase, envSec, stopped, horizonY, roadCurve)
         } else {
-            drawClassicRearHighway(accent, dark, roadPhase, radarPhase)
+            drawClassicRearHighway(accent, dark, roadPhase, radarPhase, roadCurve)
         }
     }
 
@@ -320,7 +341,8 @@ private fun BoxScope.RearHighwayCardContent(
         Modifier
             .align(Alignment.BottomCenter)
             .padding(bottom = 26.dp)
-            .offset(x = swayDp.dp, y = bobDp.dp)
+            .offset(x = (swayDp + roadCurve * 7f).dp, y = bobDp.dp)
+            .graphicsLayer { rotationZ = roadCurve * 2.2f }
             .fillMaxWidth(0.57f)
             .aspectRatio(600f / 540f),
     ) {
@@ -415,7 +437,7 @@ private fun BoxScope.FrontRollingCardContent(
     }
 }
 
-private fun DrawScope.drawClassicRearHighway(accent: Color, dark: Boolean, roadPhase: Float, radarPhase: Float) {
+private fun DrawScope.drawClassicRearHighway(accent: Color, dark: Boolean, roadPhase: Float, radarPhase: Float, roadCurve: Float = 0f) {
     val w = size.width
     val h = size.height
     val cx = w * 0.50f
@@ -424,6 +446,10 @@ private fun DrawScope.drawClassicRearHighway(accent: Color, dark: Boolean, roadP
     val roadH = bottomY - horizonY
     val topHalfW = w * 0.045f
     val botHalfW = w * 0.52f
+
+    fun yAt(z: Float): Float = horizonY + roadH * z.pow(2.1f)
+    fun halfWAt(z: Float): Float = topHalfW + (botHalfW - topHalfW) * z.pow(2.1f)
+    fun centerAt(z: Float): Float = cx + roadCurve * w * 0.40f * (1f - z).pow(2.0f)
 
     // 1) Studio theme glow behind the car & horizon
     val glowCenter = Offset(cx, h * 0.62f)
@@ -440,12 +466,19 @@ private fun DrawScope.drawClassicRearHighway(accent: Color, dark: Boolean, roadP
         glowCenter,
     )
 
-    // 2) Perspective road surface
+    // 2) Perspective curved road surface (10 lightweight steps)
+    val steps = 10
     val roadPath = Path().apply {
-        moveTo(cx - topHalfW, horizonY)
-        lineTo(cx + topHalfW, horizonY)
-        lineTo(cx + botHalfW, bottomY)
-        lineTo(cx - botHalfW, bottomY)
+        for (s in 0..steps) {
+            val z = s.toFloat() / steps
+            val x = centerAt(z) - halfWAt(z)
+            val y = yAt(z)
+            if (s == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        for (s in steps downTo 0) {
+            val z = s.toFloat() / steps
+            lineTo(centerAt(z) + halfWAt(z), yAt(z))
+        }
         close()
     }
     val roadTop = if (dark) Color(0xFF14161E).copy(alpha = 0.72f) else Color(0xFFD6DFEB).copy(alpha = 0.75f)
@@ -463,20 +496,18 @@ private fun DrawScope.drawClassicRearHighway(accent: Color, dark: Boolean, roadP
         ),
     )
 
-    fun yAt(z: Float): Float = horizonY + roadH * z.pow(2.1f)
-    fun halfWAt(z: Float): Float = topHalfW + (botHalfW - topHalfW) * z.pow(2.1f)
-
-    // 3) Subtle scrolling perspective ribs
+    // 3) Subtle scrolling perspective ribs following the curve
     val ribCount = 6
     for (i in 0 until ribCount) {
         val z = ((i + roadPhase) / ribCount).coerceIn(0.04f, 1f)
         val y = yAt(z)
         val hw = halfWAt(z) * 0.96f
+        val rcx = centerAt(z)
         val alpha = (sin(z * PI).toFloat() * (if (dark) 0.12f else 0.18f)).coerceIn(0f, 0.20f)
-        drawLine(accent.copy(alpha = alpha), Offset(cx - hw, y), Offset(cx + hw, y), strokeWidth = (1.5f + 2f * z) * density)
+        drawLine(accent.copy(alpha = alpha), Offset(rcx - hw, y), Offset(rcx + hw, y), strokeWidth = (1.5f + 2f * z) * density)
     }
 
-    // 4) Crisp glowing outer highway rails
+    // 4) Crisp glowing curved outer highway rails
     val railBrush = Brush.verticalGradient(
         0f to Color.Transparent,
         0.18f to accent.copy(alpha = 0.65f),
@@ -485,10 +516,19 @@ private fun DrawScope.drawClassicRearHighway(accent: Color, dark: Boolean, roadP
         startY = horizonY,
         endY = bottomY,
     )
-    drawLine(railBrush, Offset(cx - topHalfW, horizonY), Offset(cx - botHalfW, bottomY), strokeWidth = 4.5f * density)
-    drawLine(railBrush, Offset(cx + topHalfW, horizonY), Offset(cx + botHalfW, bottomY), strokeWidth = 4.5f * density)
+    for (side in floatArrayOf(-1f, 1f)) {
+        val railPath = Path().apply {
+            for (s in 0..steps) {
+                val z = s.toFloat() / steps
+                val x = centerAt(z) + halfWAt(z) * side
+                val y = yAt(z)
+                if (s == 0) moveTo(x, y) else lineTo(x, y)
+            }
+        }
+        drawPath(railPath, railBrush, style = Stroke(width = 4.5f * density))
+    }
 
-    // 5) Streaming white perspective lane dashes
+    // 5) Streaming white perspective lane dashes following the curve
     val dashCount = 5
     for (lane in floatArrayOf(-0.40f, 0.40f)) {
         for (i in 0 until dashCount) {
@@ -497,8 +537,8 @@ private fun DrawScope.drawClassicRearHighway(accent: Color, dark: Boolean, roadP
             if (z0 <= 0.05f || z0 >= 0.97f) continue
             val y0 = yAt(z0)
             val y1 = yAt(z1)
-            val x0 = cx + halfWAt(z0) * lane
-            val x1 = cx + halfWAt(z1) * lane
+            val x0 = centerAt(z0) + halfWAt(z0) * lane
+            val x1 = centerAt(z1) + halfWAt(z1) * lane
             val alpha = (sin(z0 * PI).toFloat() * 0.88f).coerceIn(0f, 0.88f)
             drawLine(
                 Color.White.copy(alpha = alpha),

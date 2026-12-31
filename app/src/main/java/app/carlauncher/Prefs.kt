@@ -69,12 +69,13 @@ enum class CarSceneStyle(val id: String) {
     }
 }
 
-enum class MapDisplayMode(val id: String) {
-    IN_APP("in_app"),
-    GOOGLE_MAPS_PIP("gmaps_pip");
+enum class CarBaseStyle(val id: String) {
+    NONE("none"),
+    HIGHLIGHT("highlight"),
+    COMPASS("compass");
 
     companion object {
-        fun fromId(id: String?): MapDisplayMode = entries.firstOrNull { it.id == id } ?: IN_APP
+        fun fromId(id: String?): CarBaseStyle = entries.firstOrNull { it.id == id } ?: COMPASS
     }
 }
 
@@ -145,15 +146,6 @@ class Prefs(context: Context) {
         sp.edit { putString("theme_mode", mode.id) }
     }
 
-    /** Home screen map panel mode: built-in 3D car map or Google Maps PIP dock. */
-    var mapDisplay by mutableStateOf(MapDisplayMode.fromId(sp.getString("map_display", MapDisplayMode.IN_APP.id)))
-        private set
-
-    fun chooseMapDisplay(mode: MapDisplayMode) {
-        mapDisplay = mode
-        sp.edit { putString("map_display", mode.id) }
-    }
-
     /** Dashboard layout matched to normal view or TQ10 Left/Right Rudder Google Maps PIP window. */
     var mapLayout by mutableStateOf(MapLayout.fromId(sp.getString("map_layout", MapLayout.NORMAL.id)))
         private set
@@ -197,6 +189,15 @@ class Prefs(context: Context) {
     fun chooseMapCarIcon(car: Boolean) {
         mapCarIcon = car
         sp.edit { putBoolean("map_car_icon", car) }
+    }
+
+    /** Ground base drawn beneath the car icon on the live map (None, Highlight Glow, or Compact Compass). */
+    var mapCarBase by mutableStateOf(CarBaseStyle.fromId(sp.getString("map_car_base", CarBaseStyle.COMPASS.id)))
+        private set
+
+    fun chooseMapCarBase(style: CarBaseStyle) {
+        mapCarBase = style
+        sp.edit { putString("map_car_base", style.id) }
     }
 
     /** Show traffic congestion colors on the route and TomTom live traffic overlay when configured. */

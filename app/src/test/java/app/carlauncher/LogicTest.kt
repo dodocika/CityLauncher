@@ -165,8 +165,9 @@ class LogicTest {
         assertEquals(NightSky.CITY_LIGHTS, NightSky.fromId(null))
         assertEquals(CarSceneStyle.CLASSIC, CarSceneStyle.fromId("classic"))
         assertEquals(CarSceneStyle.LIVING, CarSceneStyle.fromId(null))
-        assertEquals(MapDisplayMode.GOOGLE_MAPS_PIP, MapDisplayMode.fromId("gmaps_pip"))
-        assertEquals(MapDisplayMode.IN_APP, MapDisplayMode.fromId(null))
+        assertEquals(CarBaseStyle.HIGHLIGHT, CarBaseStyle.fromId("highlight"))
+        assertEquals(CarBaseStyle.NONE, CarBaseStyle.fromId("none"))
+        assertEquals(CarBaseStyle.COMPASS, CarBaseStyle.fromId(null))
 
         // Verify wide intersection gap (35m) continues straight cleanly without stopping short
         val a = RoadSeg(listOf(GeoPt(17.3000, 101.7000), GeoPt(17.3050, 101.7000)), rank = 2)
@@ -238,6 +239,13 @@ class LogicTest {
         assertEquals(TurnDir.LEFT, extractTurnDirection("250 ม.", "เบี่ยงซ้ายเข้าสู่ ถนนสุขุมวิท"))
         assertEquals(TurnDir.UTURN, extractTurnDirection("300 ม.", "กลับรถข้างหน้า"))
         assertEquals("ถนนหมายเลข 2016", extractRoadBadgeLabel("2016", emptyList(), "400 ม.", "ถนนหมายเลข 2016"))
+
+        // Clean redundant slash-separated Google Maps road aliases for display while keeping all aliases for map matching
+        val noisyLine = "ซอย9ถนนมะลวัลย์ / ถ. มลิวรรณ / ถ. มะลิวัลย์ / ถ. สายสีคิ้ว - เชียงคาน"
+        assertEquals("ซอย9ถนนมะลวัลย์", cleanNavDisplayRoad(noisyLine))
+        val aliases = extractRoadNames("250 ม.", noisyLine)
+        assertTrue("ถนนมลิวรรณ" in aliases)
+        assertTrue("ถนนมะลิวัลย์" in aliases)
 
         // Straight road continues north past 400m, while priority Highway 2016 branches 90 deg east at 400m (~0.0036 deg lat)
         val mainNorth = RoadSeg(listOf(GeoPt(17.3000, 101.7000), GeoPt(17.3100, 101.7000)), rank = 2, priority = false)

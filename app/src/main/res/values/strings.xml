@@ -168,4 +168,8 @@
     <string name="traffic_heavy">รถติด</string>
     <string name="traffic_moderate">ชะลอตัว</string>
     <string name="traffic_live">จราจรสด</string>
+    <string name="map_car_base">พื้นใต้รูปรถบนแผนที่</string>
+    <string name="car_base_none">ปกติ</string>
+    <string name="car_base_highlight">สีไฮไลต์</string>
+    <string name="car_base_compass">เข็มทิศ</string>
 </resources>

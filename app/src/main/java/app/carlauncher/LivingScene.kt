@@ -436,6 +436,7 @@ fun DrawScope.drawLivingRearRoad(
     envSec: Float,
     stopped: Boolean,
     horizonY: Float,
+    roadCurve: Float = 0f,
 ) {
     val w = size.width
     val h = size.height
@@ -445,6 +446,11 @@ fun DrawScope.drawLivingRearRoad(
     val topHalfW = w * 0.055f
     val botHalfW = w * 0.64f
     val wet = weather == SceneWeather.RAIN || weather == SceneWeather.STORM
+
+    fun yAt(z: Float): Float = horizonY + roadH * z.pow(2.15f)
+    fun halfWAt(z: Float): Float = topHalfW + (botHalfW - topHalfW) * z.pow(2.15f)
+    // Anchored under the car (z=1 -> 0) and bends smoothly into the turn toward the horizon (z=0)
+    fun centerAt(z: Float): Float = cx + roadCurve * w * 0.42f * (1f - z).pow(2.0f)
 
     // 1) Ground verge / roadside meadow or dark shoulder below horizon
     val groundTop = when (phase) {
@@ -465,12 +471,19 @@ fun DrawScope.drawLivingRearRoad(
         size = Size(w, roadH),
     )
 
-    // 2) Perspective asphalt surface
+    // 2) Perspective curved asphalt surface (10 lightweight steps)
+    val steps = 10
     val roadPath = Path().apply {
-        moveTo(cx - topHalfW, horizonY)
-        lineTo(cx + topHalfW, horizonY)
-        lineTo(cx + botHalfW, bottomY)
-        lineTo(cx - botHalfW, bottomY)
+        for (s in 0..steps) {
+            val z = s.toFloat() / steps
+            val x = centerAt(z) - halfWAt(z)
+            val y = yAt(z)
+            if (s == 0) moveTo(x, y) else lineTo(x, y)
+        }
+        for (s in steps downTo 0) {
+            val z = s.toFloat() / steps
+            lineTo(centerAt(z) + halfWAt(z), yAt(z))
+        }
         close()
     }
     val asphaltTop = when {
@@ -508,15 +521,22 @@ fun DrawScope.drawLivingRearRoad(
         )
     }
 
-    fun yAt(z: Float): Float = horizonY + roadH * z.pow(2.15f)
-    fun halfWAt(z: Float): Float = topHalfW + (botHalfW - topHalfW) * z.pow(2.15f)
-
-    // 3) Crisp shoulder edge lines
+    // 3) Crisp curved shoulder edge lines
     val edgeAlpha = if (phase == DayPhase.NIGHT) 0.58f else 0.78f
-    drawLine(Color.White.copy(alpha = edgeAlpha), Offset(cx - topHalfW * 0.90f, horizonY), Offset(cx - botHalfW * 0.90f, bottomY), strokeWidth = 3.0f * density)
-    drawLine(Color.White.copy(alpha = edgeAlpha), Offset(cx + topHalfW * 0.90f, horizonY), Offset(cx + botHalfW * 0.90f, bottomY), strokeWidth = 3.0f * density)
+    val edgeColor = Color.White.copy(alpha = edgeAlpha)
+    for (side in floatArrayOf(-0.90f, 0.90f)) {
+        val edgePath = Path().apply {
+            for (s in 0..steps) {
+                val z = s.toFloat() / steps
+                val x = centerAt(z) + halfWAt(z) * side
+                val y = yAt(z)
+                if (s == 0) moveTo(x, y) else lineTo(x, y)
+            }
+        }
+        drawPath(edgePath, edgeColor, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.0f * density))
+    }
 
-    // 4) Scrolling perspective lane dashes (FREEZES completely when speed == 0)
+    // 4) Scrolling perspective lane dashes following the curve (FREEZES completely when speed == 0)
     val dashCount = 6
     val dashColor = if (phase == DayPhase.SUNSET) Color(0xFFFFEFE0) else Color.White
     for (lane in floatArrayOf(-0.34f, 0.34f)) {
@@ -526,8 +546,8 @@ fun DrawScope.drawLivingRearRoad(
             if (z0 <= 0.04f || z0 >= 0.97f) continue
             val y0 = yAt(z0)
             val y1 = yAt(z1)
-            val x0 = cx + halfWAt(z0) * lane
-            val x1 = cx + halfWAt(z1) * lane
+            val x0 = centerAt(z0) + halfWAt(z0) * lane
+            val x1 = centerAt(z1) + halfWAt(z1) * lane
             val alpha = (sin(z0 * PI).toFloat() * 0.85f).coerceIn(0f, 0.85f)
             drawLine(
                 dashColor.copy(alpha = alpha),
@@ -539,7 +559,7 @@ fun DrawScope.drawLivingRearRoad(
         }
     }
 
-    // 5) Roadside scrolling trees and/or highway lamp posts (depth-sorted far -> near)
+    // 5) Roadside scrolling trees and/or highway lamp posts (depth-sorted far -> near, following the curve)
     val propCount = 5
     val lampsLit = phase == DayPhase.NIGHT || phase == DayPhase.SUNSET || phase == DayPhase.DAWN || weather == SceneWeather.STORM || weather == SceneWeather.FOG
     val showTrees = !(phase == DayPhase.NIGHT && nightSky == NightSky.CITY_LIGHTS)
@@ -557,14 +577,15 @@ fun DrawScope.drawLivingRearRoad(
         if (z < 0.07f || z > 0.98f) continue
         val y = yAt(z)
         val hw = halfWAt(z)
+        val rcx = centerAt(z)
         val scale = (0.18f + z.pow(1.45f) * 1.15f)
         val alpha = (z * 3.5f).coerceIn(0f, 1f) * ((1f - z) * 6f).coerceIn(0f, 1f)
 
         for (side in intArrayOf(-1, 1)) {
-            val baseX = cx + side * (hw * 1.14f)
+            val baseX = rcx + side * (hw * 1.14f)
             // Roadside tree silhouette on outer side
             if (showTrees) {
-                val tx = cx + side * (hw * 1.38f)
+                val tx = rcx + side * (hw * 1.38f)
                 val tr = 24f * scale * density
                 val trunkH = 20f * scale * density
                 drawLine(Color(0xFF231D1A).copy(alpha = alpha * 0.85f), Offset(tx, y), Offset(tx, y - trunkH), strokeWidth = 4.2f * scale * density)

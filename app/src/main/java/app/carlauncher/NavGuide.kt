@@ -126,13 +126,38 @@ fun extractTurnDirection(vararg lines: String?): TurnDir {
     }
 }
 
-/** Builds a short Google-Maps-style route callout badge (e.g. "ถนนหมายเลข 2016" or "ถนนสุขุมวิท"). */
+/**
+ * Google Maps notifications often list multiple road aliases separated by " / " (e.g.
+ * "ซอย9ถนนมะลวัลย์ / ถ. มลิวรรณ / ถ. มะลิวัลย์ / ถ. สายสีคิ้ว - เชียงคาน").
+ * Keeps ONLY the single concise primary road name (matching Google Maps' own banner).
+ */
+fun cleanNavDisplayRoad(raw: String?): String? {
+    val trimmed = raw?.trim()?.replace(Regex("\\s+"), " ") ?: return null
+    if (trimmed.isEmpty()) return null
+    val parts = trimmed.split(Regex("""\s*/\s*"""))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (parts.size <= 1) return trimmed
+    // Prefer an official highway number if present, otherwise use the first primary road name.
+    val numbered = parts.firstOrNull { p ->
+        Regex("""(?:ถนนหมายเลข|ทางหลวงหมายเลข|ทางหลวงชนบท|ทางหลวง|ทล\.?|Highway|Route)\s*[ก-ฮ]{0,3}\.?\s*\d{1,4}""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(p)
+    }
+    return numbered ?: parts.first()
+}
+
+/** Builds a short Google-Maps-style route callout badge (e.g. "ถนนหมายเลข 2016" or "ถนนมลิวรรณ"). */
 fun extractRoadBadgeLabel(routeRef: String?, roadNames: List<String>, vararg lines: String?): String? {
     if (!routeRef.isNullOrBlank()) {
         val joined = lines.filterNotNull().joinToString(" ")
         val matched = Regex("""(?:ถนนหมายเลข|ทางหลวงหมายเลข|ทางหลวงชนบท|ทางหลวง|ทล\.?|Highway|Route)\s*[ก-ฮ]{0,3}\.?\s*${Regex.escape(routeRef)}""", RegexOption.IGNORE_CASE)
             .find(joined)?.value?.trim()?.replace(Regex("\\s+"), " ")
         return matched ?: "ถนนหมายเลข $routeRef"
+    }
+    val primaryRoad = cleanNavDisplayRoad(lines.lastOrNull { !it.isNullOrBlank() })
+    if (!primaryRoad.isNullOrBlank()) {
+        val cleaned = extractRoadNames(primaryRoad).firstOrNull()
+        if (!cleaned.isNullOrBlank()) return cleaned
     }
     return roadNames.firstOrNull()
 }
@@ -177,48 +202,53 @@ fun estimateTrafficLevel(speedKmh: Int?, eta: String?): TrafficLevel {
     return TrafficLevel.FREE
 }
 
-/** Extracts candidate street names (e.g. "ถนนสุขุมวิท" / "ถ.สุขุมวิท") when no highway number is present. */
+/** Extracts all candidate street names (including slash-separated aliases like "ถ. มลิวรรณ") for route matching. */
 fun extractRoadNames(vararg lines: String?): List<String> {
-    val joined = lines.filterNotNull().joinToString(" ")
+    val segments = lines.filterNotNull()
+        .flatMap { it.split(Regex("""\s*/\s*""")) }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
     val thai = Regex("""(?:ถนน|ถ\.|ซอย|ซ\.|ทางด่วน|ทางพิเศษ|สะพาน)\s*[^\n,·•()/]{2,40}""")
     val eng = Regex("""[A-Z][A-Za-z0-9'\- ]{1,30}\s+(?:Rd\.?|Road|St\.?|Street|Ave\.?|Avenue|Soi|Blvd\.?|Expressway|Bridge)""")
-    val raw = thai.find(joined)?.value ?: eng.find(joined)?.value ?: return emptyList()
-    val cleaned = raw
-        .replace(Regex("""\s+(?:เพื่อ|ไปยัง|มุ่งหน้า|ไปทาง|towards|toward|to)\b.*$""", RegexOption.IGNORE_CASE), "")
-        .trim()
-        .replace(Regex("""\s+"""), " ")
-    if (cleaned.length < 4) return emptyList()
-
-    val out = linkedSetOf(cleaned)
-    when {
-        cleaned.startsWith("ถ.") -> {
-            val rest = cleaned.removePrefix("ถ.").trim()
-            if (rest.length >= 2) {
-                out += "ถนน$rest"
-                out += "ถนน $rest"
-                out += "ถ.$rest"
+    val out = linkedSetOf<String>()
+    for (seg in segments) {
+        val raw = thai.find(seg)?.value ?: eng.find(seg)?.value ?: continue
+        val cleaned = raw
+            .replace(Regex("""\s+(?:เพื่อ|ไปยัง|มุ่งหน้า|ไปทาง|towards|toward|to)\b.*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .replace(Regex("""\s+"""), " ")
+        if (cleaned.length < 4) continue
+        out += cleaned
+        when {
+            cleaned.startsWith("ถ.") -> {
+                val rest = cleaned.removePrefix("ถ.").trim()
+                if (rest.length >= 2) {
+                    out += "ถนน$rest"
+                    out += "ถนน $rest"
+                    out += "ถ.$rest"
+                }
             }
-        }
-        cleaned.startsWith("ถนน") -> {
-            val rest = cleaned.removePrefix("ถนน").trim()
-            if (rest.length >= 2) {
-                out += "ถนน$rest"
-                out += "ถ.$rest"
+            cleaned.startsWith("ถนน") -> {
+                val rest = cleaned.removePrefix("ถนน").trim()
+                if (rest.length >= 2) {
+                    out += "ถนน$rest"
+                    out += "ถ.$rest"
+                }
             }
-        }
-        cleaned.startsWith("ซ.") -> {
-            val rest = cleaned.removePrefix("ซ.").trim()
-            if (rest.length >= 2) {
-                out += "ซอย$rest"
-                out += "ซอย $rest"
-                out += "ซ.$rest"
+            cleaned.startsWith("ซ.") -> {
+                val rest = cleaned.removePrefix("ซ.").trim()
+                if (rest.length >= 2) {
+                    out += "ซอย$rest"
+                    out += "ซอย $rest"
+                    out += "ซ.$rest"
+                }
             }
-        }
-        cleaned.startsWith("ซอย") -> {
-            val rest = cleaned.removePrefix("ซอย").trim()
-            if (rest.length >= 2) {
-                out += "ซอย$rest"
-                out += "ซ.$rest"
+            cleaned.startsWith("ซอย") -> {
+                val rest = cleaned.removePrefix("ซอย").trim()
+                if (rest.length >= 2) {
+                    out += "ซอย$rest"
+                    out += "ซ.$rest"
+                }
             }
         }
     }
@@ -301,11 +331,13 @@ fun extractNavInfo(context: Context, sbn: StatusBarNotification): NavInfo? {
     val roadNames = if (routeRef == null) extractRoadNames(parsed.first, parsed.second) else emptyList()
     val turnDistMeters = extractTurnDistanceMeters(parsed.first, parsed.second)
     val turnDir = extractTurnDirection(parsed.first, parsed.second)
-    val roadBadgeLabel = extractRoadBadgeLabel(routeRef, roadNames, parsed.first, parsed.second)
+    val displayPrimary = cleanNavDisplayRoad(parsed.first) ?: parsed.first
+    val displaySecondary = cleanNavDisplayRoad(parsed.second)
+    val roadBadgeLabel = extractRoadBadgeLabel(routeRef, roadNames, displayPrimary, displaySecondary)
     val tint = turnBitmap?.hasTransparentCorners() == true
     return NavInfo(
-        primary = parsed.first,
-        secondary = parsed.second,
+        primary = displayPrimary,
+        secondary = displaySecondary,
         eta = parsed.third,
         routeRef = routeRef,
         roadNames = roadNames,
