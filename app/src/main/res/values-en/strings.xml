@@ -172,4 +172,18 @@
     <string name="car_base_none">None</string>
     <string name="car_base_highlight">Highlight</string>
     <string name="car_base_compass">Compass</string>
+    <string name="share_to_nav">Route with CityLauncher</string>
+    <string name="search_dest">Search</string>
+    <string name="stop_nav">Stop</string>
+    <string name="dest_dialog_title">TomTom Route Navigation</string>
+    <string name="dest_dialog_hint">Search a place or paste a Google Maps link</string>
+    <string name="dest_dialog_tip">Tip: Search in Google Maps and tap Share → Route with CityLauncher, or search right here.</string>
+    <string name="dest_search_btn">Search</string>
+    <string name="dest_paste_gmaps">Paste Google Maps link</string>
+    <string name="dest_open_gmaps">Open Google Maps</string>
+    <string name="dest_searching">Searching…</string>
+    <string name="dest_no_results">No places found. Try another query or share from Google Maps.</string>
+    <string name="dest_need_tomtom_key">Add your free TomTom API key in Settings first.</string>
+    <string name="dest_clipboard_empty">Clipboard is empty — copy a link from Google Maps first.</string>
+    <string name="dest_stop_toast">TomTom navigation stopped</string>
 </resources>

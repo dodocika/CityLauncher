@@ -172,4 +172,18 @@
     <string name="car_base_none">ปกติ</string>
     <string name="car_base_highlight">สีไฮไลต์</string>
     <string name="car_base_compass">เข็มทิศ</string>
+    <string name="share_to_nav">นำทางด้วย CityLauncher</string>
+    <string name="search_dest">ค้นหา</string>
+    <string name="stop_nav">หยุด</string>
+    <string name="dest_dialog_title">นำทางด้วยเส้น TomTom</string>
+    <string name="dest_dialog_hint">พิมพ์ชื่อสถานที่ หรือวางลิงก์จาก Google Maps</string>
+    <string name="dest_dialog_tip">ทิป: ค้นหาใน Google Maps แล้วกด แชร์ → นำทางด้วย CityLauncher หรือพิมพ์ค้นหาตรงนี้ได้เลย</string>
+    <string name="dest_search_btn">ค้นหา</string>
+    <string name="dest_paste_gmaps">วางลิงก์ Google Maps</string>
+    <string name="dest_open_gmaps">เปิด Google Maps</string>
+    <string name="dest_searching">กำลังค้นหา…</string>
+    <string name="dest_no_results">ไม่พบสถานที่ที่ค้นหา ลองพิมพ์ใหม่หรือแชร์จาก Google Maps</string>
+    <string name="dest_need_tomtom_key">กรุณาใส่คีย์ TomTom ฟรีในตั้งค่าก่อนใช้งานเส้นนำทางสีน้ำเงิน</string>
+    <string name="dest_clipboard_empty">คลิปบอร์ดว่าง — กดคัดลอกลิงก์จาก Google Maps ก่อน</string>
+    <string name="dest_stop_toast">หยุดการนำทาง TomTom แล้ว</string>
 </resources>

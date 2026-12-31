@@ -52,4 +52,10 @@ object Icons {
     val Pause = icon("pause", "M6.500 5h4v14h-4zM13.500 5h4v14h-4z", filled = true)
     val Previous = icon("previous", "M19 5v14L8.500 12zM5 5h2.500v14H5z", filled = true)
     val Next = icon("next", "M5 5v14l10.500-7zM16.500 5H19v14h-2.500z", filled = true)
+    val Search = icon("search", "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.4 15.4L20.5 20.5")
+    val TurnStraight = icon("turn_straight", "M12 20V5M7 10l5-5 5 5")
+    val TurnLeft = icon("turn_left", "M17 20v-7a3 3 0 0 0-3-3H6M10 6l-4 4 4 4")
+    val TurnRight = icon("turn_right", "M7 20v-7a3 3 0 0 1 3-3h8M14 6l4 4-4 4")
+    val TurnUTurn = icon("turn_uturn", "M17 20V9a4 4 0 0 0-8 0v8M5 13l4 4 4-4")
+    val TurnRoundabout = icon("turn_roundabout", "M12 20v-4M12 7a4.5 4.5 0 1 0 4.5 4.5M12 7V3M9 6l3-3 3 3")
 }

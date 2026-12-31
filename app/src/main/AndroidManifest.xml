@@ -72,6 +72,26 @@
             </intent-filter>
         </activity-alias>
 
+        <!-- Appears in Google Maps Share sheet so user can search in Google Maps and route with TomTom blue line. -->
+        <activity-alias
+            android:name=".ShareNavAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:label="@string/share_to_nav"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
+            </intent-filter>
+        </activity-alias>
+
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

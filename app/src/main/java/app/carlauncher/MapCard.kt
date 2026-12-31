@@ -35,6 +35,7 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -113,6 +114,8 @@ private const val ROUTE_INNER_ID = "nav_route_inner"
 private const val ROUTE_JAM_SOURCE_ID = "nav_route_jam_src"
 private const val ROUTE_JAM_CASING_ID = "nav_route_jam_casing"
 private const val ROUTE_JAM_INNER_ID = "nav_route_jam_inner"
+private const val ROUTE_DEST_SOURCE_ID = "nav_route_dest_src"
+private const val ROUTE_DEST_LAYER_ID = "nav_route_dest_pin"
 
 /** Builds the TomTom Raster Traffic Flow v4 tile URL (transparent PNG overlay) for light/dark themes. */
 fun buildTomTomTrafficTileUrl(apiKey: String, light: Boolean): String? {
@@ -166,12 +169,16 @@ private fun ensureRouteLayers(style: Style, light: Boolean, trafficLevel: Traffi
     if (style.getSource(ROUTE_JAM_SOURCE_ID) == null) {
         style.addSource(GeoJsonSource(ROUTE_JAM_SOURCE_ID, FeatureCollection.fromFeatures(emptyList())))
     }
+    if (style.getSource(ROUTE_DEST_SOURCE_ID) == null) {
+        style.addSource(GeoJsonSource(ROUTE_DEST_SOURCE_ID, FeatureCollection.fromFeatures(emptyList())))
+    }
 
     val existingCasing = style.getLayer(ROUTE_CASING_ID)
     val existingInner = style.getLayer(ROUTE_INNER_ID)
     val existingJamCasing = style.getLayer(ROUTE_JAM_CASING_ID)
     val existingJamInner = style.getLayer(ROUTE_JAM_INNER_ID)
-    if (existingCasing != null && existingInner != null && existingJamCasing != null && existingJamInner != null) {
+    val existingDest = style.getLayer(ROUTE_DEST_LAYER_ID)
+    if (existingCasing != null && existingInner != null && existingJamCasing != null && existingJamInner != null && existingDest != null) {
         existingCasing.setProperties(PropertyFactory.lineColor(casingColor))
         existingInner.setProperties(PropertyFactory.lineColor(innerColor))
         existingJamCasing.setProperties(PropertyFactory.lineColor(jamCasing))
@@ -203,8 +210,14 @@ private fun ensureRouteLayers(style: Style, light: Boolean, trafficLevel: Traffi
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         PropertyFactory.lineWidth(routeWidth(outer = false)),
     )
+    val destPinLayer = CircleLayer(ROUTE_DEST_LAYER_ID, ROUTE_DEST_SOURCE_ID).withProperties(
+        PropertyFactory.circleColor("#EA4335"),
+        PropertyFactory.circleRadius(10f),
+        PropertyFactory.circleStrokeColor("#FFFFFF"),
+        PropertyFactory.circleStrokeWidth(3.5f),
+    )
     val anchor = listOf("building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
-    for (layer in listOf(casing, inner, jamCasingLayer, jamInnerLayer)) {
+    for (layer in listOf(casing, inner, jamCasingLayer, jamInnerLayer, destPinLayer)) {
         if (style.getLayer(layer.id) != null) continue
         if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
     }
@@ -239,9 +252,10 @@ private fun extractSegments(features: List<Feature>, priority: Boolean, defaultR
 }
 
 /**
- * Draws ONE continuous Google-Maps-style route line starting under the car, turning onto the
- * target road/direction from Google Maps' upcoming maneuver, and highlighting congested stretches
- * in Google-Maps Red/Amber when traffic mode is enabled.
+ * Draws the active route line:
+ * - When a real TomTom route is active, renders the exact TomTom blue polyline + red destination pin.
+ * - When TomTom API is configured without an active TomTom route, leaves the map clean (no legacy guessed lines).
+ * - Otherwise (free mode without TomTom key), falls back to Google Maps notification road tracing.
  */
 private fun updateTracedRoute(
     map: MapLibreMap,
@@ -253,13 +267,34 @@ private fun updateTracedRoute(
     showTraffic: Boolean,
     trafficLevel: TrafficLevel,
     tomtomConfigured: Boolean,
+    tomtomRoutePoints: List<GeoPt>?,
+    tomtomDest: TomTomDest?,
 ) {
     runCatching {
         val activeTraffic = if (showTraffic && !tomtomConfigured) trafficLevel else TrafficLevel.FREE
         ensureRouteLayers(style, light, activeTraffic)
         val source = style.getSourceAs<GeoJsonSource>(ROUTE_GEO_SOURCE_ID) ?: return
         val jamSource = style.getSourceAs<GeoJsonSource>(ROUTE_JAM_SOURCE_ID) ?: return
-        // When TomTom API is configured, rely cleanly on TomTom live traffic tiles without legacy guessed route/jam lines.
+        val destSource = style.getSourceAs<GeoJsonSource>(ROUTE_DEST_SOURCE_ID) ?: return
+
+        // 1) Exact TomTom Routing API blue line + destination pin (highest accuracy, zero guessing)
+        if (!tomtomRoutePoints.isNullOrEmpty() && tomtomRoutePoints.size >= 2) {
+            val line = LineString.fromLngLats(tomtomRoutePoints.map { MapPoint.fromLngLat(it.lon, it.lat) })
+            source.setGeoJson(FeatureCollection.fromFeature(Feature.fromGeometry(line)))
+            jamSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+            if (tomtomDest != null) {
+                destSource.setGeoJson(
+                    FeatureCollection.fromFeature(Feature.fromGeometry(MapPoint.fromLngLat(tomtomDest.lon, tomtomDest.lat))),
+                )
+            } else {
+                destSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+            }
+            return
+        }
+
+        destSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+
+        // 2) When TomTom API is configured without an active TomTom route, skip legacy guessed route/jam lines
         if (tomtomConfigured || nav == null || location == null) {
             source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
             jamSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
@@ -381,6 +416,8 @@ fun LiveMap(
     tomtomKey: String = "",
     trafficLevel: TrafficLevel = TrafficLevel.FREE,
     zoom: Double = 16.6,
+    tomtomRoutePoints: List<GeoPt>? = null,
+    tomtomDest: TomTomDest? = null,
     modifier: Modifier = Modifier,
 ) {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -433,11 +470,13 @@ fun LiveMap(
             appliedTrafficUrl = desiredTrafficUrl
         }
     }
-    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, showTraffic, trafficLevel, tomtomConfigured, routeTick) {
+    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest, routeTick) {
         val m = map ?: return@LaunchedEffect
         val s = style ?: return@LaunchedEffect
         val v = view ?: return@LaunchedEffect
-        if (s.isFullyLoaded) updateTracedRoute(m, s, v, location, nav, light, showTraffic, trafficLevel, tomtomConfigured)
+        if (s.isFullyLoaded) {
+            updateTracedRoute(m, s, v, location, nav, light, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest)
+        }
     }
     // Lower car position (78% down in 3D, 62% down in 2D) so the road ahead fills the screen like Google Maps
     val puckBias = if (is3d) 0.56f else 0.24f
