@@ -178,6 +178,10 @@ class LogicTest {
         assertEquals(CarBaseStyle.HIGHLIGHT, CarBaseStyle.fromId("highlight"))
         assertEquals(CarBaseStyle.NONE, CarBaseStyle.fromId("none"))
         assertEquals(CarBaseStyle.COMPASS, CarBaseStyle.fromId(null))
+        assertEquals(MapViewMode.FLAT_2D, MapViewMode.fromId("2d"))
+        assertEquals(MapViewMode.TILT_3D, MapViewMode.fromId("3d"))
+        assertEquals(MapViewMode.HORIZON_SKY, MapViewMode.fromId("horizon"))
+        assertEquals(MapViewMode.HORIZON_SKY, MapViewMode.fromId(null))
 
         // Verify wide intersection gap (35m) continues straight cleanly without stopping short
         val a = RoadSeg(listOf(GeoPt(17.3000, 101.7000), GeoPt(17.3050, 101.7000)), rank = 2)

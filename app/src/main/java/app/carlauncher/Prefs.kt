@@ -79,6 +79,16 @@ enum class CarBaseStyle(val id: String) {
     }
 }
 
+enum class MapViewMode(val id: String) {
+    FLAT_2D("2d"),
+    TILT_3D("3d"),
+    HORIZON_SKY("horizon");
+
+    companion object {
+        fun fromId(id: String?): MapViewMode = entries.firstOrNull { it.id == id } ?: HORIZON_SKY
+    }
+}
+
 /** Everything the launcher remembers, except trips. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
@@ -173,13 +183,19 @@ class Prefs(context: Context) {
         sp.edit { putString("night_sky", sky.id) }
     }
 
-    /** 3D tilted driving perspective with extruded buildings (true) or flat 2D overview (false). */
-    var map3d by mutableStateOf(sp.getBoolean("map_3d", true))
+    /** Map perspective mode: 2D overview, 3D tilted driving view, or 3D Horizon Sky (AMAP style). */
+    var mapViewMode by mutableStateOf(
+        sp.getString("map_view_mode", null)?.let { MapViewMode.fromId(it) }
+            ?: if (!sp.getBoolean("map_3d", true)) MapViewMode.FLAT_2D else MapViewMode.HORIZON_SKY,
+    )
         private set
 
-    fun chooseMap3d(on: Boolean) {
-        map3d = on
-        sp.edit { putBoolean("map_3d", on) }
+    fun chooseMapViewMode(mode: MapViewMode) {
+        mapViewMode = mode
+        sp.edit {
+            putString("map_view_mode", mode.id)
+            putBoolean("map_3d", mode != MapViewMode.FLAT_2D)
+        }
     }
 
     /** Navigation marker on the map: Honda City car (true) or classic arrow (false). */

@@ -95,8 +95,9 @@
     <string name="open_maps_box">Maps ในกรอบ</string>
     <string name="weather_updated">อัปเดตสภาพอากาศแล้ว</string>
     <string name="map_mode">มุมมองแผนที่</string>
-    <string name="map_3d">3 มิติ (3D)</string>
-    <string name="map_2d">2 มิติ (2D)</string>
+    <string name="map_3d">3D ปกติ</string>
+    <string name="map_2d">2D</string>
+    <string name="map_horizon">3D เห็นท้องฟ้า</string>
     <string name="theme_mode">สีหน้าจอและแผนที่</string>
     <string name="theme_auto">ออโต้</string>
     <string name="theme_dark">มืด</string>

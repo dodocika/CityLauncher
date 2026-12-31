@@ -71,8 +71,8 @@ fun rememberMapView(gestures: Boolean, light: Boolean = false, onDrawn: () -> Un
                 addOnDidFinishRenderingMapListener { complete -> if (complete) onDrawn() }
                 getMapAsync { map ->
                     map.uiSettings.setAllGesturesEnabled(gestures)
-                    // Unlock steeper 3D driving perspective (default MapLibre cap is 60 deg)
-                    map.setMaxPitchPreference(75.0)
+                    // Unlock deep 3D horizon driving perspective (default MapLibre cap is 60 deg)
+                    map.setMaxPitchPreference(80.0)
                     // our own copy of the style: right colours from the first frame, and nothing to wait for on a slow hotspot
                     map.setStyle(Style.Builder().fromUri(initialUri)) { ready(map, it) }
                 }
@@ -118,6 +118,99 @@ private const val ROUTE_DEST_SOURCE_ID = "nav_route_dest_src"
 private const val ROUTE_DEST_LAYER_ID = "nav_route_dest_pin"
 private const val SPEED_CAMERA_SOURCE_ID = "speed_cam_src"
 private const val SPEED_CAMERA_LAYER_ID = "speed_cam_layer"
+private const val AMAP_LANE_DASH_LAYER_ID = "amap_lane_dash"
+
+/**
+ * Restyles major highways into AMAP-inspired dark charcoal asphalt with crisp bright shoulders
+ * and subtle white dashed centerlines when Horizon Sky 3D mode is active, or restores the
+ * original clean theme road palette in classic 3D/2D modes.
+ */
+private fun applyHorizonRoadStyle(style: Style, horizonSky: Boolean, light: Boolean) {
+    runCatching {
+        if (horizonSky) {
+            if (light) {
+                style.getLayer("highway_motorway_inner")?.setProperties(PropertyFactory.lineColor("#2E3A4C"))
+                style.getLayer("highway_motorway_casing")?.setProperties(PropertyFactory.lineColor("#E6ECF5"))
+                style.getLayer("highway_major_inner")?.setProperties(PropertyFactory.lineColor("#3D495C"))
+                style.getLayer("highway_major_casing")?.setProperties(PropertyFactory.lineColor("#DCE4F0"))
+                style.getLayer("building_3d")?.setProperties(
+                    PropertyFactory.fillExtrusionColor("#D6E2F2"),
+                    PropertyFactory.fillExtrusionOpacity(0.78f),
+                )
+            } else {
+                style.getLayer("highway_motorway_inner")?.setProperties(PropertyFactory.lineColor("#253044"))
+                style.getLayer("highway_motorway_casing")?.setProperties(PropertyFactory.lineColor("#5A6B88"))
+                style.getLayer("highway_major_inner")?.setProperties(PropertyFactory.lineColor("#2F3A4E"))
+                style.getLayer("highway_major_casing")?.setProperties(PropertyFactory.lineColor("#4B5972"))
+                style.getLayer("building_3d")?.setProperties(
+                    PropertyFactory.fillExtrusionColor("#212B3F"),
+                    PropertyFactory.fillExtrusionOpacity(0.84f),
+                )
+            }
+
+            // Crisp white dashed highway lane divider along major highways/expressways
+            val existing = style.getLayer(AMAP_LANE_DASH_LAYER_ID)
+            val dashColor = if (light) "#DCE6F4" else "#8FA4C7"
+            val dashOpacity = if (light) 0.78f else 0.56f
+            if (existing != null) {
+                existing.setProperties(
+                    PropertyFactory.visibility(Property.VISIBLE),
+                    PropertyFactory.lineColor(dashColor),
+                    PropertyFactory.lineOpacity(dashOpacity),
+                )
+            } else if (style.getSource("openmaptiles") != null) {
+                val dashLayer = LineLayer(AMAP_LANE_DASH_LAYER_ID, "openmaptiles").apply {
+                    sourceLayer = "transportation"
+                    setFilter(
+                        Expression.any(
+                            Expression.eq(Expression.get("class"), Expression.literal("motorway")),
+                            Expression.eq(Expression.get("class"), Expression.literal("trunk")),
+                            Expression.eq(Expression.get("class"), Expression.literal("primary")),
+                        ),
+                    )
+                    withProperties(
+                        PropertyFactory.lineColor(dashColor),
+                        PropertyFactory.lineOpacity(dashOpacity),
+                        PropertyFactory.lineDasharray(arrayOf(2.4f, 3.6f)),
+                        PropertyFactory.lineWidth(
+                            Expression.interpolate(
+                                Expression.exponential(1.4f),
+                                Expression.zoom(),
+                                Expression.stop(12, 0.8f),
+                                Expression.stop(16, 1.8f),
+                                Expression.stop(19, 3.4f),
+                            ),
+                        ),
+                    )
+                }
+                val anchor = listOf(TOMTOM_TRAFFIC_LAYER_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other")
+                    .firstOrNull { style.getLayer(it) != null }
+                if (anchor != null) style.addLayerBelow(dashLayer, anchor) else style.addLayer(dashLayer)
+            }
+        } else {
+            if (light) {
+                style.getLayer("highway_motorway_inner")?.setProperties(PropertyFactory.lineColor("#FFD464"))
+                style.getLayer("highway_motorway_casing")?.setProperties(PropertyFactory.lineColor("#D99B26"))
+                style.getLayer("highway_major_inner")?.setProperties(PropertyFactory.lineColor("#FFFFFF"))
+                style.getLayer("highway_major_casing")?.setProperties(PropertyFactory.lineColor("#9AA7BC"))
+                style.getLayer("building_3d")?.setProperties(
+                    PropertyFactory.fillExtrusionColor("#CFD9E6"),
+                    PropertyFactory.fillExtrusionOpacity(0.84f),
+                )
+            } else {
+                style.getLayer("highway_motorway_inner")?.setProperties(PropertyFactory.lineColor("#A5AEC4"))
+                style.getLayer("highway_motorway_casing")?.setProperties(PropertyFactory.lineColor("rgba(60,60,60,0.8)"))
+                style.getLayer("highway_major_inner")?.setProperties(PropertyFactory.lineColor("#7D869C"))
+                style.getLayer("highway_major_casing")?.setProperties(PropertyFactory.lineColor("rgba(60,60,60,0.8)"))
+                style.getLayer("building_3d")?.setProperties(
+                    PropertyFactory.fillExtrusionColor("#262C3A"),
+                    PropertyFactory.fillExtrusionOpacity(0.86f),
+                )
+            }
+            style.getLayer(AMAP_LANE_DASH_LAYER_ID)?.setProperties(PropertyFactory.visibility(Property.NONE))
+        }
+    }
+}
 
 private fun syncSpeedCameraLayer(style: Style, cameras: List<SpeedCamera>, show: Boolean) {
     runCatching {
@@ -444,7 +537,9 @@ fun LiveMap(
     carModel: CarModel = CarModel.HONDA_CITY,
     carPaint: CarPaint = CarPaint.WHITE,
     light: Boolean = true,
-    is3d: Boolean = true,
+    viewMode: MapViewMode = MapViewMode.HORIZON_SKY,
+    weather: Weather? = null,
+    nightSky: NightSky = NightSky.CITY_LIGHTS,
     carIcon: Boolean = true,
     carBase: CarBaseStyle = CarBaseStyle.COMPASS,
     showTraffic: Boolean = true,
@@ -457,6 +552,8 @@ fun LiveMap(
     speedCameras: List<SpeedCamera> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
+    val is3d = viewMode != MapViewMode.FLAT_2D
+    val isHorizon = viewMode == MapViewMode.HORIZON_SKY
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var appliedLight by remember { mutableStateOf(light) }
@@ -467,6 +564,18 @@ fun LiveMap(
     var routeTick by remember { mutableIntStateOf(0) }
     var lastRenderMs by remember { mutableLongStateOf(0L) }
     var cameraHeading by remember { mutableFloatStateOf(0f) }
+    var skyTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            skyTick++
+        }
+    }
+    val dayPhase = remember(location?.latitude, location?.longitude, skyTick) {
+        resolveDayPhase(location?.latitude, location?.longitude)
+    }
+    val sceneWeather = remember(weather?.textRes) { resolveSceneWeather(weather) }
+
     val view = rememberMapView(
         gestures = false,
         light = light,
@@ -507,6 +616,10 @@ fun LiveMap(
             appliedTrafficUrl = desiredTrafficUrl
         }
     }
+    LaunchedEffect(style, isHorizon, light) {
+        val s = style ?: return@LaunchedEffect
+        if (s.isFullyLoaded) applyHorizonRoadStyle(s, isHorizon, light)
+    }
     LaunchedEffect(style, speedCameras, showCameras) {
         val s = style ?: return@LaunchedEffect
         if (s.isFullyLoaded) syncSpeedCameraLayer(s, speedCameras, showCameras)
@@ -519,10 +632,14 @@ fun LiveMap(
             updateTracedRoute(m, s, v, location, nav, light, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest)
         }
     }
-    // Lower car position (78% down in 3D, 62% down in 2D) so the road ahead fills the screen like Google Maps
-    val puckBias = if (is3d) 0.56f else 0.24f
+    // Lower car position (81% down in Horizon Sky, 78% in 3D, 62% in 2D) so the road stretches dramatically ahead
+    val puckBias = when (viewMode) {
+        MapViewMode.HORIZON_SKY -> 0.62f
+        MapViewMode.TILT_3D -> 0.56f
+        MapViewMode.FLAT_2D -> 0.24f
+    }
     @android.annotation.SuppressLint("Range")
-    LaunchedEffect(location, map, zoom, is3d, boxHeightPx) {
+    LaunchedEffect(location, map, zoom, viewMode, boxHeightPx) {
         val m = map ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
         val far = m.cameraPosition.zoom < 10
@@ -530,12 +647,18 @@ fun LiveMap(
         cameraHeading = heading.toFloat()
         val hPx = if (boxHeightPx > 0) boxHeightPx else (view?.height ?: 0)
         val topPad = if (hPx > 0) hPx * puckBias.toDouble() else 0.0
+        val targetTilt = when (viewMode) {
+            MapViewMode.HORIZON_SKY -> 77.5
+            MapViewMode.TILT_3D -> 70.0
+            MapViewMode.FLAT_2D -> 0.0
+        }
+        val targetZoom = if (isHorizon) (zoom + 0.35).coerceAtMost(18.8) else zoom
         val update = CameraUpdateFactory.newCameraPosition(
             CameraPosition.Builder()
                 .target(LatLng(l.latitude, l.longitude))
-                .zoom(zoom)
+                .zoom(targetZoom)
                 .bearing(heading)
-                .tilt(if (is3d) 70.0 else 0.0)
+                .tilt(targetTilt)
                 .padding(0.0, topPad, 0.0, 0.0)
                 .build(),
         )
@@ -551,8 +674,17 @@ fun LiveMap(
         } else {
             Txt(stringResource(R.string.map_offline), 28, noteColor, Modifier.align(Alignment.Center))
         }
-        // Atmospheric horizon mist along the top edge in deep 70-degree 3D driving view
-        if (is3d) {
+        // Real-time Solar Sky + atmospheric horizon fog in AMAP-style 3D Horizon Sky mode,
+        // or subtle top horizon mist in classic 3D mode
+        if (isHorizon) {
+            HorizonSkyOverlay(
+                phase = dayPhase,
+                weather = sceneWeather,
+                nightSky = nightSky,
+                mapLight = light,
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.36f),
+            )
+        } else if (is3d) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -991,5 +1123,129 @@ private fun MapCarMarker(
 
         // 8) Crisp outer contour so white cars pop cleanly on daylight white/blue roads
         drawPath(bodyPath, outline.copy(alpha = 0.65f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.2f))
+    }
+}
+
+/**
+ * AMAP-inspired real-time atmospheric sky & horizon fog layered along the upper 36% of the
+ * 77.5-degree tilted map. Syncs with the live solar phase (Dawn / Day / Sunset / Night) and
+ * outside weather just like the left driving card, fading smoothly into the distant map horizon.
+ */
+@Composable
+private fun HorizonSkyOverlay(
+    phase: DayPhase,
+    weather: SceneWeather,
+    nightSky: NightSky,
+    mapLight: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val overcast = weather == SceneWeather.RAIN || weather == SceneWeather.STORM || weather == SceneWeather.FOG
+    val (skyTop, skyMid, horizonMist) = when (phase) {
+        DayPhase.DAWN -> if (overcast) {
+            Triple(Color(0xFF475772), Color(0xFF9EA6B8), Color(0xFFDDE3EE))
+        } else {
+            Triple(Color(0xFF4A73B8), Color(0xFFF0B48C), Color(0xFFF8E5D4))
+        }
+        DayPhase.DAY -> when (weather) {
+            SceneWeather.STORM -> Triple(Color(0xFF435066), Color(0xFF7B899E), Color(0xFFC5CFD9))
+            SceneWeather.RAIN, SceneWeather.FOG -> Triple(Color(0xFF6B85A6), Color(0xFFA9BDD4), Color(0xFFDCE5EE))
+            SceneWeather.CLOUDY -> Triple(Color(0xFF78AEE6), Color(0xFFC5DFF8), Color(0xFFE7EFF8))
+            else -> Triple(Color(0xFF79BCEF), Color(0xFFCBE5FC), Color(0xFFEAF3FA))
+        }
+        DayPhase.SUNSET -> if (overcast) {
+            Triple(Color(0xFF343E59), Color(0xFF7B6C7C), Color(0xFFBAC0CE))
+        } else {
+            Triple(Color(0xFF2E3F74), Color(0xFFE6835A), Color(0xFFF6C6A2))
+        }
+        DayPhase.NIGHT -> when {
+            overcast -> Triple(Color(0xFF0A0F1D), Color(0xFF151E31), Color(0xFF1C263A))
+            nightSky == NightSky.CITY_LIGHTS -> Triple(Color(0xFF070E20), Color(0xFF122342), Color(0xFF1D3254))
+            else -> Triple(Color(0xFF050A18), Color(0xFF0E1B36), Color(0xFF162542))
+        }
+    }
+    // Blend bottom mist smoothly toward the active map theme ground tone
+    val mistBase = if (!mapLight && phase != DayPhase.NIGHT) horizonMist.copy(alpha = 0.72f) else horizonMist
+
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+
+        // 1) Main atmospheric sky -> horizon mist -> transparent fade into the 3D map
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to skyTop,
+                0.30f to skyMid,
+                0.52f to mistBase.copy(alpha = 0.94f),
+                0.74f to mistBase.copy(alpha = 0.42f),
+                1.00f to Color.Transparent,
+            ),
+        )
+
+        // 2) Subtle sun/sunset glow on the horizon or crisp twinkling stars at night
+        when (phase) {
+            DayPhase.DAWN, DayPhase.SUNSET -> if (!overcast) {
+                val glowCenter = Offset(w * if (phase == DayPhase.DAWN) 0.72f else 0.28f, h * 0.44f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to Color(0x66FFE4B5),
+                        0.55f to Color(0x28FFAE6B),
+                        1f to Color.Transparent,
+                        center = glowCenter,
+                        radius = w * 0.26f,
+                    ),
+                    radius = w * 0.26f,
+                    center = glowCenter,
+                )
+            }
+            DayPhase.NIGHT -> if (!overcast) {
+                val starAlpha = if (nightSky == NightSky.STARRY_SKY) 0.85f else 0.45f
+                val stars = arrayOf(
+                    0.08f to 0.14f, 0.17f to 0.26f, 0.25f to 0.10f, 0.34f to 0.22f,
+                    0.44f to 0.12f, 0.53f to 0.25f, 0.62f to 0.09f, 0.71f to 0.20f,
+                    0.80f to 0.13f, 0.89f to 0.24f, 0.94f to 0.11f, 0.13f to 0.07f,
+                    0.39f to 0.31f, 0.67f to 0.29f, 0.84f to 0.30f,
+                )
+                for ((idx, pt) in stars.withIndex()) {
+                    val radius = if (idx % 3 == 0) 2.2f else 1.4f
+                    drawCircle(
+                        color = Color.White.copy(alpha = starAlpha * if (idx % 2 == 0) 1f else 0.65f),
+                        radius = radius,
+                        center = Offset(w * pt.first, h * pt.second),
+                    )
+                }
+            }
+            DayPhase.DAY -> Unit
+        }
+
+        // 3) Soft wispy studio clouds along the upper horizon during daylight/dawn/sunset
+        if (phase != DayPhase.NIGHT) {
+            val cloudColor = when {
+                weather == SceneWeather.STORM -> Color(0x5547556B)
+                weather == SceneWeather.RAIN || weather == SceneWeather.FOG -> Color(0x66D6E0EC)
+                phase == DayPhase.SUNSET -> Color(0x48FFD8BE)
+                phase == DayPhase.DAWN -> Color(0x48FFF0E0)
+                else -> Color(0x70FFFFFF)
+            }
+            val clouds = arrayOf(
+                Triple(0.18f, 0.24f, 0.14f),
+                Triple(0.52f, 0.18f, 0.18f),
+                Triple(0.82f, 0.26f, 0.15f),
+            )
+            for ((cxF, cyF, rxF) in clouds) {
+                val c = Offset(w * cxF, h * cyF)
+                val rx = w * rxF
+                val ry = h * 0.11f
+                drawOval(
+                    color = cloudColor,
+                    topLeft = Offset(c.x - rx, c.y - ry),
+                    size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f),
+                )
+                drawOval(
+                    color = cloudColor,
+                    topLeft = Offset(c.x - rx * 0.55f, c.y - ry * 1.45f),
+                    size = androidx.compose.ui.geometry.Size(rx * 1.1f, ry * 1.7f),
+                )
+            }
+        }
     }
 }

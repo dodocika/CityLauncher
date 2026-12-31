@@ -95,8 +95,9 @@
     <string name="open_maps_box">Maps in box</string>
     <string name="weather_updated">Weather updated</string>
     <string name="map_mode">Map view</string>
-    <string name="map_3d">3D view</string>
-    <string name="map_2d">2D view</string>
+    <string name="map_3d">3D</string>
+    <string name="map_2d">2D</string>
+    <string name="map_horizon">3D Sky</string>
     <string name="theme_mode">Screen &amp; map theme</string>
     <string name="theme_auto">Auto</string>
     <string name="theme_dark">Dark</string>

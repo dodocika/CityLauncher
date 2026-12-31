@@ -300,7 +300,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, onRight = prefs.mapLayout == MapLayout.RIGHT_RUDDER)) {
                         Home(
-                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.map3d, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, model.tomtomNav, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
+                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.mapViewMode, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, model.tomtomNav, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
                             HomeActions(
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
                                 searchDest = ::showDestinationDialog,
@@ -336,10 +336,10 @@ class MainActivity : ComponentActivity() {
                             Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
                             is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
                             Page.Settings -> SettingsSheet(
-                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.map3d, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
+                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.mapViewMode, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
                                 SettingsActions(
                                     openGarage = { page = Page.Garage },
-                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMap3d = prefs::chooseMap3d, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog,
+                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMapViewMode = prefs::chooseMapViewMode, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog,
                                     setCameraAlerts = prefs::chooseCameraAlerts,
                                     setCameraAlertDist = prefs::chooseCameraAlertDist,
                                     setCameraSoundMode = prefs::chooseCameraSoundMode,

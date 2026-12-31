@@ -60,7 +60,7 @@ class SettingsActions(
     val setCarScene: (CarSceneStyle) -> Unit,
     val setNightSky: (NightSky) -> Unit,
     val setCarView: (CarView) -> Unit,
-    val setMap3d: (Boolean) -> Unit,
+    val setMapViewMode: (MapViewMode) -> Unit,
     val setMapCarIcon: (Boolean) -> Unit,
     val setMapCarBase: (CarBaseStyle) -> Unit,
     val setMapTraffic: (Boolean) -> Unit,
@@ -85,7 +85,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, map3d: Boolean, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, mapViewMode: MapViewMode, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
         val carThumb = rememberPaintedCar(carModel.rearRes, carModel.rearMaskRes, carPaint)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
@@ -175,8 +175,12 @@ fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeM
                 }
             }
             Line(R.string.map_mode) {
-                listOf(true to R.string.map_3d, false to R.string.map_2d).forEach { (is3d, name) ->
-                    Choice(stringResource(name), is3d == map3d, accent) { act.setMap3d(is3d) }
+                listOf(
+                    MapViewMode.HORIZON_SKY to R.string.map_horizon,
+                    MapViewMode.TILT_3D to R.string.map_3d,
+                    MapViewMode.FLAT_2D to R.string.map_2d,
+                ).forEach { (mode, name) ->
+                    Choice(stringResource(name), mode == mapViewMode, accent) { act.setMapViewMode(mode) }
                 }
             }
             Line(R.string.nav_icon) {
