@@ -110,4 +110,19 @@ class SpeedCameraTest {
         )
         assertNull(none)
     }
+
+    @Test
+    fun radarBeepPcmGeneratesNonSilentUrgentAndNormalWaveforms() {
+        val normal = synthesizeRadarBeepPcm(urgent = false)
+        val urgent = synthesizeRadarBeepPcm(urgent = true)
+        assertTrue(normal.size > 5_000)
+        assertTrue(urgent.size > normal.size)
+        val peakNormal = normal.maxOf { kotlin.math.abs(it.toInt()) }
+        val peakUrgent = urgent.maxOf { kotlin.math.abs(it.toInt()) }
+        assertTrue("Expected audible normal beep peak, got $peakNormal", peakNormal > 15_000)
+        assertTrue("Expected audible urgent beep peak, got $peakUrgent", peakUrgent > 15_000)
+        // Endpoints stay near zero to avoid speaker pop
+        assertTrue(kotlin.math.abs(normal.first().toInt()) < 500)
+        assertTrue(kotlin.math.abs(normal.last().toInt()) < 500)
+    }
 }

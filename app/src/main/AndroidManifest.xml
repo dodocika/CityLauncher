@@ -21,6 +21,10 @@
         </intent>
         <!-- the car service of SPD head units, asked whether the car is in reverse -->
         <package android:name="com.spd.carinfo" />
+        <!-- Android 11+ requires declaring TTS_SERVICE so TextToSpeech can bind to the system/Google TTS engine -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <!-- to open our home screen after the car starts, over the one that came with the head unit -->

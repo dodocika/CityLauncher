@@ -2,9 +2,17 @@ package app.carlauncher
 
 import android.content.Context
 import android.location.Location
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.ToneGenerator
+import android.media.AudioTrack
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -267,51 +275,278 @@ suspend fun fetchNearbyCameras(lat: Double, lon: Double): List<SpeedCamera>? = w
     null
 }
 
-/** Plays Radarbot-style radar beep tones and Thai voice announcements safely on Android 6.0+. */
-private class CameraAudioPlayer(context: Context) {
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-
-    init {
-        runCatching {
-            tts = TextToSpeech(context.applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    val res = tts?.setLanguage(Locale("th", "TH"))
-                    ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
-                    if (!ttsReady) {
-                        tts?.setLanguage(Locale.US)
-                        ttsReady = true
-                    }
-                    tts?.setSpeechRate(1.05f)
+/**
+ * Synthesizes a crisp 16-bit mono PCM Radarbot-style radar tone that works reliably across all
+ * Android 6–15 car head units without depending on device-specific ToneGenerator HAL support.
+ */
+internal fun synthesizeRadarBeepPcm(urgent: Boolean, sampleRate: Int = 22_050): ShortArray {
+    val segments: List<Pair<Double, Int>> = if (urgent) {
+        listOf(2093.0 to 95, 0.0 to 45, 2093.0 to 95, 0.0 to 45, 2349.0 to 130)
+    } else {
+        listOf(1480.0 to 110, 0.0 to 55, 1975.0 to 140)
+    }
+    val totalSamples = segments.sumOf { (_, ms) -> (sampleRate * ms) / 1000 }
+    val out = ShortArray(totalSamples)
+    val fadeSamples = ((sampleRate * 8) / 1000).coerceAtLeast(1)
+    var cursor = 0
+    for ((freqHz, ms) in segments) {
+        val count = (sampleRate * ms) / 1000
+        if (freqHz > 0.0) {
+            val omega = 2.0 * Math.PI * freqHz / sampleRate
+            for (i in 0 until count) {
+                val env = when {
+                    i < fadeSamples -> i.toDouble() / fadeSamples
+                    i >= count - fadeSamples -> (count - 1 - i).toDouble() / fadeSamples
+                    else -> 1.0
                 }
+                val raw = 0.85 * sin(omega * i) + 0.15 * sin(2.0 * omega * i)
+                val sample = (raw * env * 28_000.0).roundToInt().coerceIn(-32_767, 32_767)
+                if (cursor + i < out.size) out[cursor + i] = sample.toShort()
+            }
+        }
+        cursor += count
+    }
+    return out
+}
+
+/**
+ * Plays Radarbot-style PCM radar beeps and Thai TTS voice alerts over the navigation audio stream.
+ * Initializes TextToSpeech lazily (never touches audio at app startup or Home press) and requests
+ * transient ducking audio focus only while an alert is actively playing.
+ */
+private class CameraAudioPlayer(context: Context) {
+    private val appContext = context.applicationContext
+    private val audioManager = appContext.getSystemService(AudioManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { }
+
+    private val beepAttrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    private val speechAttrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private var tts: TextToSpeech? = null
+    private var ttsInitializing = false
+    private var ttsReady = false
+    private var triedGoogleFallback = false
+    private var pendingSpeech: String? = null
+    private var focusRequestObj: Any? = null
+    private var focusHeld = false
+    private var scheduledSpeech: Runnable? = null
+    private var scheduledFocusRelease: Runnable? = null
+
+    fun playAlert(urgent: Boolean, speech: String?) {
+        scheduledSpeech?.let { mainHandler.removeCallbacks(it) }
+        scheduledSpeech = null
+        requestDuckFocus(maxHoldMs = if (speech != null) 7_000L else 1_200L)
+
+        if (speech != null) {
+            ensureTts()
+        }
+
+        val sampleRate = 22_050
+        val pcm = synthesizeRadarBeepPcm(urgent, sampleRate)
+        val durationMs = ((pcm.size * 1000L) / sampleRate).coerceAtLeast(250L)
+
+        Thread {
+            playPcmBuffer(pcm, sampleRate, durationMs)
+            if (speech == null) {
+                mainHandler.postDelayed({ abandonDuckFocus() }, 120L)
+            }
+        }.start()
+
+        if (speech != null) {
+            val task = Runnable {
+                scheduledSpeech = null
+                speakInternal(speech)
+            }
+            scheduledSpeech = task
+            mainHandler.postDelayed(task, durationMs + 45L)
+        }
+    }
+
+    private fun playPcmBuffer(pcm: ShortArray, sampleRate: Int, durationMs: Long) {
+        val format = AudioFormat.Builder()
+            .setSampleRate(sampleRate)
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        val byteLen = pcm.size * 2
+
+        fun createTrack(attrs: AudioAttributes): AudioTrack? = runCatching {
+            val t = AudioTrack(attrs, format, byteLen, AudioTrack.MODE_STATIC, AudioManager.AUDIO_SESSION_ID_GENERATE)
+            if (t.state == AudioTrack.STATE_INITIALIZED) t else {
+                t.release()
+                null
+            }
+        }.getOrNull()
+
+        val fallbackAttrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        val track = createTrack(beepAttrs) ?: createTrack(fallbackAttrs) ?: return
+        try {
+            track.write(pcm, 0, pcm.size)
+            track.setVolume(1.0f)
+            track.play()
+            Thread.sleep(durationMs + 50L)
+            runCatching { track.stop() }
+        } catch (_: Throwable) {
+        } finally {
+            runCatching { track.release() }
+        }
+    }
+
+    private fun ensureTts(enginePkg: String? = null) {
+        if (ttsReady || ttsInitializing) return
+        ttsInitializing = true
+        runCatching {
+            val listener = TextToSpeech.OnInitListener { status ->
+                mainHandler.post { onTtsInit(status) }
+            }
+            tts = if (enginePkg != null) {
+                TextToSpeech(appContext, listener, enginePkg)
+            } else {
+                TextToSpeech(appContext, listener)
+            }
+        }.onFailure {
+            ttsInitializing = false
+            ttsReady = false
+        }
+    }
+
+    private fun onTtsInit(status: Int) {
+        ttsInitializing = false
+        if (status != TextToSpeech.SUCCESS) {
+            runCatching { tts?.shutdown() }
+            tts = null
+            ttsReady = false
+            if (!triedGoogleFallback) {
+                triedGoogleFallback = true
+                ensureTts("com.google.android.tts")
+                return
+            }
+            pendingSpeech = null
+            abandonDuckFocus()
+            return
+        }
+        val engine = tts ?: return
+        runCatching {
+            engine.setAudioAttributes(speechAttrs)
+            engine.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {}
+                    override fun onDone(utteranceId: String?) {
+                        mainHandler.post { abandonDuckFocus() }
+                    }
+                    @Deprecated("Required by API < 23 UtteranceProgressListener")
+                    override fun onError(utteranceId: String?) {
+                        mainHandler.post { abandonDuckFocus() }
+                    }
+                    override fun onError(utteranceId: String?, errorCode: Int) {
+                        mainHandler.post { abandonDuckFocus() }
+                    }
+                },
+            )
+            val thRes = engine.setLanguage(Locale.forLanguageTag("th-TH"))
+            if (thRes == TextToSpeech.LANG_MISSING_DATA || thRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val defRes = engine.setLanguage(Locale.getDefault())
+                if (defRes == TextToSpeech.LANG_MISSING_DATA || defRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    engine.setLanguage(Locale.US)
+                }
+            }
+            engine.setSpeechRate(1.05f)
+            ttsReady = true
+        }
+        val queued = pendingSpeech
+        if (queued != null && scheduledSpeech == null) {
+            pendingSpeech = null
+            speakInternal(queued)
+        }
+    }
+
+    private fun speakInternal(text: String) {
+        if (!ttsReady) {
+            pendingSpeech = text
+            ensureTts()
+            return
+        }
+        val params = Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+        }
+        val rc = runCatching {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "cam_alert_${System.currentTimeMillis()}")
+        }.getOrNull()
+        if (rc != TextToSpeech.SUCCESS) {
+            abandonDuckFocus()
+        }
+    }
+
+    private fun requestDuckFocus(maxHoldMs: Long) {
+        scheduledFocusRelease?.let { mainHandler.removeCallbacks(it) }
+        val releaseTask = Runnable { abandonDuckFocus() }
+        scheduledFocusRelease = releaseTask
+        mainHandler.postDelayed(releaseTask, maxHoldMs)
+
+        if (focusHeld) return
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(speechAttrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build()
+                focusRequestObj = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(
+                    focusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK,
+                )
+            }
+            focusHeld = true
+        }
+    }
+
+    private fun abandonDuckFocus() {
+        scheduledFocusRelease?.let { mainHandler.removeCallbacks(it) }
+        scheduledFocusRelease = null
+        if (!focusHeld) return
+        focusHeld = false
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                (focusRequestObj as? AudioFocusRequest)?.let { am.abandonAudioFocusRequest(it) }
+                focusRequestObj = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(focusListener)
             }
         }
     }
 
-    fun playBeep(urgent: Boolean) {
-        runCatching {
-            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, if (urgent) 95 else 80)
-            val tone = if (urgent) ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD else ToneGenerator.TONE_PROP_BEEP2
-            tg.startTone(tone, if (urgent) 360 else 220)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                runCatching { tg.release() }
-            }, 600L)
-        }
-    }
-
-    fun speak(text: String) {
-        if (!ttsReady) return
-        runCatching {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "cam_alert_${System.currentTimeMillis()}")
-        }
-    }
-
     fun release() {
+        scheduledSpeech?.let { mainHandler.removeCallbacks(it) }
+        scheduledSpeech = null
+        pendingSpeech = null
+        abandonDuckFocus()
         runCatching {
             tts?.stop()
             tts?.shutdown()
         }
         tts = null
+        ttsReady = false
+        ttsInitializing = false
     }
 }
 
@@ -423,7 +658,7 @@ class SpeedCameraController(private val appContext: Context) {
                 val lastBeep = lastUrgentBeepMs[camId] ?: 0L
                 if (now - lastBeep > 5_000L) {
                     lastUrgentBeepMs[camId] = now
-                    audio.playBeep(urgent = true)
+                    audio.playAlert(urgent = true, speech = null)
                 }
             }
         }
@@ -432,11 +667,8 @@ class SpeedCameraController(private val appContext: Context) {
     private fun playAlertAudio(alert: CameraAlert, soundMode: CameraSoundMode, urgent: Boolean) {
         when (soundMode) {
             CameraSoundMode.SILENT -> Unit
-            CameraSoundMode.BEEP_ONLY -> audio.playBeep(urgent)
-            CameraSoundMode.VOICE_AND_BEEP -> {
-                audio.playBeep(urgent)
-                audio.speak(buildThaiCameraSpeech(alert))
-            }
+            CameraSoundMode.BEEP_ONLY -> audio.playAlert(urgent = urgent, speech = null)
+            CameraSoundMode.VOICE_AND_BEEP -> audio.playAlert(urgent = urgent, speech = buildThaiCameraSpeech(alert))
         }
     }
 
