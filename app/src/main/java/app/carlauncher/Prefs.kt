@@ -89,6 +89,16 @@ enum class MapViewMode(val id: String) {
     }
 }
 
+enum class RouteStyle(val id: String) {
+    IGO_NEON("igo_neon"),
+    GOOGLE_BLUE("google_blue"),
+    AMAP_GREEN("amap_green");
+
+    companion object {
+        fun fromId(id: String?): RouteStyle = entries.firstOrNull { it.id == id } ?: IGO_NEON
+    }
+}
+
 /** Everything the launcher remembers, except trips. */
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
@@ -196,6 +206,15 @@ class Prefs(context: Context) {
             putString("map_view_mode", mode.id)
             putBoolean("map_3d", mode != MapViewMode.FLAT_2D)
         }
+    }
+
+    /** Navigation route line style (Cyan-Gold iGO Neon, Google Blue, or AMAP Emerald Green). */
+    var routeStyle by mutableStateOf(RouteStyle.fromId(sp.getString("route_style", RouteStyle.IGO_NEON.id)))
+        private set
+
+    fun chooseRouteStyle(style: RouteStyle) {
+        routeStyle = style
+        sp.edit { putString("route_style", style.id) }
     }
 
     /** Navigation marker on the map: Honda City car (true) or classic arrow (false). */

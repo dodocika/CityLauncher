@@ -109,6 +109,7 @@ fun rememberMapView(gestures: Boolean, light: Boolean = false, onDrawn: () -> Un
 private const val TOMTOM_TRAFFIC_SOURCE_ID = "tomtom_traffic_src"
 private const val TOMTOM_TRAFFIC_LAYER_ID = "tomtom_traffic_layer"
 private const val ROUTE_GEO_SOURCE_ID = "nav_route_geo_src"
+private const val ROUTE_OUTER_SHADOW_ID = "nav_route_outer_shadow"
 private const val ROUTE_CASING_ID = "nav_route_casing"
 private const val ROUTE_INNER_ID = "nav_route_inner"
 private const val ROUTE_JAM_SOURCE_ID = "nav_route_jam_src"
@@ -183,7 +184,7 @@ private fun applyHorizonRoadStyle(style: Style, horizonSky: Boolean, light: Bool
                         ),
                     )
                 }
-                val anchor = listOf(TOMTOM_TRAFFIC_LAYER_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other")
+                val anchor = listOf(TOMTOM_TRAFFIC_LAYER_ID, ROUTE_OUTER_SHADOW_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other")
                     .firstOrNull { style.getLayer(it) != null }
                 if (anchor != null) style.addLayerBelow(dashLayer, anchor) else style.addLayer(dashLayer)
             }
@@ -268,23 +269,43 @@ private fun syncTomTomTrafficLayer(style: Style, tileUrl: String?, light: Boolea
             PropertyFactory.rasterOpacity(if (light) 0.90f else 0.86f),
             PropertyFactory.rasterFadeDuration(150f),
         )
-        val anchor = listOf(ROUTE_CASING_ID, "building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
+        val anchor = listOf(ROUTE_OUTER_SHADOW_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
         if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
     }
 }
 
-private fun routeWidth(outer: Boolean) = Expression.interpolate(
+/** Width tiers: 0 = outermost contrast shadow, 1 = colored border/casing, 2 = vivid inner core. */
+private fun routeWidth(tier: Int) = Expression.interpolate(
     Expression.exponential(1.4f),
     Expression.zoom(),
-    Expression.stop(10, if (outer) 7f else 4.5f),
-    Expression.stop(16, if (outer) 22f else 16f),
-    Expression.stop(20, if (outer) 42f else 32f),
+    Expression.stop(10, when (tier) { 0 -> 9.5f; 1 -> 7.5f; else -> 4.5f }),
+    Expression.stop(16, when (tier) { 0 -> 29f; 1 -> 24f; else -> 15.5f }),
+    Expression.stop(20, when (tier) { 0 -> 52f; 1 -> 44f; else -> 30f }),
 )
 
-private fun ensureRouteLayers(style: Style, light: Boolean, trafficLevel: TrafficLevel) {
-    // Google-Maps-style vivid indigo-blue route line with dark navy outline
-    val innerColor = if (light) "#2A56F6" else "#5E97F6"
-    val casingColor = if (light) "#112B8F" else "#174EA6"
+private fun ensureRouteLayers(style: Style, light: Boolean, routeStyle: RouteStyle, trafficLevel: TrafficLevel) {
+    // 3 selectable route palettes: Driver-OS/iGO cyan-with-gold-border, classic Google blue, and AMAP emerald
+    val showOuterShadow = routeStyle != RouteStyle.GOOGLE_BLUE
+    val outerShadowColor: String
+    val casingColor: String
+    val innerColor: String
+    when (routeStyle) {
+        RouteStyle.IGO_NEON -> {
+            outerShadowColor = if (light) "#0B1E40" else "#07132B"
+            casingColor = if (light) "#FFD84D" else "#FFE042"
+            innerColor = if (light) "#00A8FF" else "#18C0FF"
+        }
+        RouteStyle.GOOGLE_BLUE -> {
+            outerShadowColor = "#0B1E40"
+            casingColor = if (light) "#112B8F" else "#174EA6"
+            innerColor = if (light) "#2A56F6" else "#5E97F6"
+        }
+        RouteStyle.AMAP_GREEN -> {
+            outerShadowColor = if (light) "#064E35" else "#043826"
+            casingColor = if (light) "#7BFFCA" else "#56F0B4"
+            innerColor = if (light) "#00C875" else "#00D67F"
+        }
+    }
     val (jamInner, jamCasing) = when (trafficLevel) {
         TrafficLevel.HEAVY -> (if (light) "#D93025" else "#EA4335") to "#7F1D1D"
         TrafficLevel.MODERATE -> (if (light) "#F9AB00" else "#FBBC04") to "#9A5B00"
@@ -301,12 +322,17 @@ private fun ensureRouteLayers(style: Style, light: Boolean, trafficLevel: Traffi
         style.addSource(GeoJsonSource(ROUTE_DEST_SOURCE_ID, FeatureCollection.fromFeatures(emptyList())))
     }
 
+    val existingOuter = style.getLayer(ROUTE_OUTER_SHADOW_ID)
     val existingCasing = style.getLayer(ROUTE_CASING_ID)
     val existingInner = style.getLayer(ROUTE_INNER_ID)
     val existingJamCasing = style.getLayer(ROUTE_JAM_CASING_ID)
     val existingJamInner = style.getLayer(ROUTE_JAM_INNER_ID)
     val existingDest = style.getLayer(ROUTE_DEST_LAYER_ID)
-    if (existingCasing != null && existingInner != null && existingJamCasing != null && existingJamInner != null && existingDest != null) {
+    if (existingOuter != null && existingCasing != null && existingInner != null && existingJamCasing != null && existingJamInner != null && existingDest != null) {
+        existingOuter.setProperties(
+            PropertyFactory.visibility(if (showOuterShadow) Property.VISIBLE else Property.NONE),
+            PropertyFactory.lineColor(outerShadowColor),
+        )
         existingCasing.setProperties(PropertyFactory.lineColor(casingColor))
         existingInner.setProperties(PropertyFactory.lineColor(innerColor))
         existingJamCasing.setProperties(PropertyFactory.lineColor(jamCasing))
@@ -314,29 +340,36 @@ private fun ensureRouteLayers(style: Style, light: Boolean, trafficLevel: Traffi
         return
     }
 
+    val outerShadow = LineLayer(ROUTE_OUTER_SHADOW_ID, ROUTE_GEO_SOURCE_ID).withProperties(
+        PropertyFactory.visibility(if (showOuterShadow) Property.VISIBLE else Property.NONE),
+        PropertyFactory.lineColor(outerShadowColor),
+        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        PropertyFactory.lineWidth(routeWidth(tier = 0)),
+    )
     val casing = LineLayer(ROUTE_CASING_ID, ROUTE_GEO_SOURCE_ID).withProperties(
         PropertyFactory.lineColor(casingColor),
         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-        PropertyFactory.lineWidth(routeWidth(outer = true)),
+        PropertyFactory.lineWidth(routeWidth(tier = 1)),
     )
     val inner = LineLayer(ROUTE_INNER_ID, ROUTE_GEO_SOURCE_ID).withProperties(
         PropertyFactory.lineColor(innerColor),
         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-        PropertyFactory.lineWidth(routeWidth(outer = false)),
+        PropertyFactory.lineWidth(routeWidth(tier = 2)),
     )
     val jamCasingLayer = LineLayer(ROUTE_JAM_CASING_ID, ROUTE_JAM_SOURCE_ID).withProperties(
         PropertyFactory.lineColor(jamCasing),
         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-        PropertyFactory.lineWidth(routeWidth(outer = true)),
+        PropertyFactory.lineWidth(routeWidth(tier = 1)),
     )
     val jamInnerLayer = LineLayer(ROUTE_JAM_INNER_ID, ROUTE_JAM_SOURCE_ID).withProperties(
         PropertyFactory.lineColor(jamInner),
         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-        PropertyFactory.lineWidth(routeWidth(outer = false)),
+        PropertyFactory.lineWidth(routeWidth(tier = 2)),
     )
     val destPinLayer = CircleLayer(ROUTE_DEST_LAYER_ID, ROUTE_DEST_SOURCE_ID).withProperties(
         PropertyFactory.circleColor("#EA4335"),
@@ -345,7 +378,7 @@ private fun ensureRouteLayers(style: Style, light: Boolean, trafficLevel: Traffi
         PropertyFactory.circleStrokeWidth(3.5f),
     )
     val anchor = listOf("building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
-    for (layer in listOf(casing, inner, jamCasingLayer, jamInnerLayer, destPinLayer)) {
+    for (layer in listOf(outerShadow, casing, inner, jamCasingLayer, jamInnerLayer, destPinLayer)) {
         if (style.getLayer(layer.id) != null) continue
         if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
     }
@@ -381,7 +414,7 @@ private fun extractSegments(features: List<Feature>, priority: Boolean, defaultR
 
 /**
  * Draws the active route line:
- * - When a real TomTom route is active, renders the exact TomTom blue polyline + red destination pin.
+ * - When a real TomTom route is active, renders the exact TomTom polyline + red destination pin.
  * - When TomTom API is configured without an active TomTom route, leaves the map clean (no legacy guessed lines).
  * - Otherwise (free mode without TomTom key), falls back to Google Maps notification road tracing.
  */
@@ -392,6 +425,7 @@ private fun updateTracedRoute(
     location: Location?,
     nav: NavInfo?,
     light: Boolean,
+    routeStyle: RouteStyle,
     showTraffic: Boolean,
     trafficLevel: TrafficLevel,
     tomtomConfigured: Boolean,
@@ -400,7 +434,7 @@ private fun updateTracedRoute(
 ) {
     runCatching {
         val activeTraffic = if (showTraffic && !tomtomConfigured) trafficLevel else TrafficLevel.FREE
-        ensureRouteLayers(style, light, activeTraffic)
+        ensureRouteLayers(style, light, routeStyle, activeTraffic)
         val source = style.getSourceAs<GeoJsonSource>(ROUTE_GEO_SOURCE_ID) ?: return
         val jamSource = style.getSourceAs<GeoJsonSource>(ROUTE_JAM_SOURCE_ID) ?: return
         val destSource = style.getSourceAs<GeoJsonSource>(ROUTE_DEST_SOURCE_ID) ?: return
@@ -538,6 +572,7 @@ fun LiveMap(
     carPaint: CarPaint = CarPaint.WHITE,
     light: Boolean = true,
     viewMode: MapViewMode = MapViewMode.HORIZON_SKY,
+    routeStyle: RouteStyle = RouteStyle.IGO_NEON,
     weather: Weather? = null,
     nightSky: NightSky = NightSky.CITY_LIGHTS,
     carIcon: Boolean = true,
@@ -624,12 +659,12 @@ fun LiveMap(
         val s = style ?: return@LaunchedEffect
         if (s.isFullyLoaded) syncSpeedCameraLayer(s, speedCameras, showCameras)
     }
-    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest, routeTick) {
+    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, routeStyle, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest, routeTick) {
         val m = map ?: return@LaunchedEffect
         val s = style ?: return@LaunchedEffect
         val v = view ?: return@LaunchedEffect
         if (s.isFullyLoaded) {
-            updateTracedRoute(m, s, v, location, nav, light, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest)
+            updateTracedRoute(m, s, v, location, nav, light, routeStyle, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest)
         }
     }
     // Lower car position (81% down in Horizon Sky, 78% in 3D, 62% in 2D) so the road stretches dramatically ahead

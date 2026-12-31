@@ -98,6 +98,10 @@
     <string name="map_3d">3D</string>
     <string name="map_2d">2D</string>
     <string name="map_horizon">3D Sky</string>
+    <string name="route_style">Route line style</string>
+    <string name="route_style_igo">Cyan-Gold (iGO)</string>
+    <string name="route_style_google">Blue (Google)</string>
+    <string name="route_style_amap">Green (AMAP)</string>
     <string name="theme_mode">Screen &amp; map theme</string>
     <string name="theme_auto">Auto</string>
     <string name="theme_dark">Dark</string>
@@ -171,7 +175,6 @@
     <string name="car_base_highlight">Highlight</string>
     <string name="car_base_compass">Compass</string>
     <string name="share_to_nav">Route with CityLauncher</string>
-    <string name="search_dest">Search</string>
     <string name="stop_nav">Stop</string>
     <string name="dest_dialog_title">TomTom Route Navigation</string>
     <string name="dest_dialog_hint">Search a place or paste a Google Maps link</string>

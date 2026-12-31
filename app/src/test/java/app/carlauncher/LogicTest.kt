@@ -145,12 +145,13 @@ class LogicTest {
 
     @Test fun garageCatalogAndPaintShaderWorkCleanly() {
         assertEquals(5, CarBrand.entries.size)
-        assertEquals(4, CarModel.byBrand(CarBrand.TOYOTA).size)
+        assertEquals(5, CarModel.byBrand(CarBrand.TOYOTA).size)
         assertEquals(5, CarModel.byBrand(CarBrand.HONDA).size)
         assertEquals(4, CarModel.byBrand(CarBrand.MITSUBISHI).size)
         assertEquals(2, CarModel.byBrand(CarBrand.FORD).size)
         assertEquals(6, CarModel.byBrand(CarBrand.MAZDA).size)
-        assertEquals(21, CarModel.entries.size)
+        assertEquals(22, CarModel.entries.size)
+        assertEquals(CarModel.TOYOTA_CAMRY, CarModel.fromId("camry"))
         assertEquals(5, CarPaint.entries.size)
         assertEquals(0xC0C0C0, CarPaint.SILVER.paintRgb)
         assertEquals(0x6E7278, CarPaint.GRAY.paintRgb)
@@ -182,6 +183,10 @@ class LogicTest {
         assertEquals(MapViewMode.TILT_3D, MapViewMode.fromId("3d"))
         assertEquals(MapViewMode.HORIZON_SKY, MapViewMode.fromId("horizon"))
         assertEquals(MapViewMode.HORIZON_SKY, MapViewMode.fromId(null))
+        assertEquals(RouteStyle.IGO_NEON, RouteStyle.fromId("igo_neon"))
+        assertEquals(RouteStyle.GOOGLE_BLUE, RouteStyle.fromId("google_blue"))
+        assertEquals(RouteStyle.AMAP_GREEN, RouteStyle.fromId("amap_green"))
+        assertEquals(RouteStyle.IGO_NEON, RouteStyle.fromId(null))
 
         // Verify wide intersection gap (35m) continues straight cleanly without stopping short
         val a = RoadSeg(listOf(GeoPt(17.3000, 101.7000), GeoPt(17.3050, 101.7000)), rank = 2)

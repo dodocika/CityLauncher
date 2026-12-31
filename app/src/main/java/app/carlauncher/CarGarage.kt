@@ -99,6 +99,14 @@ enum class CarModel(
         rearRes = R.drawable.car_fortuner_rear,
         rearMaskRes = R.drawable.car_fortuner_rear_mask,
     ),
+    TOYOTA_CAMRY(
+        id = "camry",
+        brand = CarBrand.TOYOTA,
+        modelName = "Camry",
+        bodyType = CarBodyType.SEDAN,
+        rearRes = R.drawable.car_camry_rear,
+        rearMaskRes = R.drawable.car_camry_rear_mask,
+    ),
 
     // 2. Honda (ฮอนด้า)
     HONDA_CITY(

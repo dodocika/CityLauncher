@@ -60,7 +60,7 @@ class HomeActions(
  * weather + trip + clock top-right, and a maximized live 3D map taking the main right area.
  */
 @Composable
-fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarView, carScene: CarSceneStyle, mapLayout: MapLayout, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, mapViewMode: MapViewMode, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, readyUpdate: ReleaseUpdate?, act: HomeActions) {
+fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarView, carScene: CarSceneStyle, mapLayout: MapLayout, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, readyUpdate: ReleaseUpdate?, act: HomeActions) {
     val rudder = mapLayout != MapLayout.NORMAL
     val top = if (barShown) 4.dp else if (rudder) 8.dp else 24.dp
     val bottomGap = if (rudder) 136.dp else 172.dp // Rudder: 112dp dock + 10dp bottom + 14dp gap (clears Maps PIP bottom cleanly)
@@ -100,7 +100,7 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                         Spacer(Modifier.weight(1f))
                         Clock(drive.place, status, barShown, Modifier.padding(top = 4.dp, end = 8.dp))
                     }
-                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
             }
             MapLayout.LEFT_RUDDER -> {
@@ -125,14 +125,14 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                 }
                 Column(Modifier.padding(start = 546.dp, end = 16.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
                     CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
-                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
             }
             MapLayout.RIGHT_RUDDER -> {
                 // Calibrated to TQ10 Right Rudder: Maps PIP x<=1453, Car + Music x=1470..1984, Top bar y=8..90 (clears Maps y>=101)
                 Column(Modifier.padding(start = 16.dp, end = 546.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
                     CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
-                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
                 Column(Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = top, bottom = bottomGap).width(514.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
                     CarPanel(
@@ -347,7 +347,7 @@ private fun TripCard(trip: Trip?, act: HomeActions) {
 }
 
 @Composable
-private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, cameraAlerts: Boolean, kmh: Int?, accent: Accent, carModel: CarModel, carPaint: CarPaint, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, mapViewMode: MapViewMode, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, onCycleThemeMode: () -> Unit, open: () -> Unit, onSearchDest: () -> Unit, onStopTomTomNav: () -> Unit, modifier: Modifier) {
+private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, cameraAlerts: Boolean, kmh: Int?, accent: Accent, carModel: CarModel, carPaint: CarPaint, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, onCycleThemeMode: () -> Unit, open: () -> Unit, onSearchDest: () -> Unit, onStopTomTomNav: () -> Unit, modifier: Modifier) {
     var zoom by remember { mutableDoubleStateOf(16.6) }
     val btnFill = if (mapLight) Color(0xECFFFFFF) else Color(0xEB0C0D10)
     val btnBorder = if (mapLight) Color(0x28000000) else Color(0x24FFFFFF)
@@ -377,6 +377,7 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
             carPaint = carPaint,
             light = mapLight,
             viewMode = mapViewMode,
+            routeStyle = routeStyle,
             weather = drive.weather,
             nightSky = nightSky,
             carIcon = mapCarIcon,
@@ -498,7 +499,7 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
             }
         }
 
-        // Floating Navigate + Search (+ Stop when TomTom route active) pills in bottom-left
+        // Floating Navigate (+ Stop when TomTom route active) pills in bottom-left
         Row(
             Modifier.align(Alignment.BottomStart).padding(20.dp),
             Arrangement.spacedBy(12.dp),
@@ -513,16 +514,6 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
             ) {
                 Glyph(Icons.Arrow, null, 38, accent.color)
                 Txt(stringResource(R.string.open_maps), 30, btnInk, bold = true)
-            }
-            Row(
-                Modifier.height(86.dp)
-                    .card(26, btnFill).border(2.dp, btnBorder, RoundedCornerShape(26.dp))
-                    .tap(26, stringResource(R.string.search_dest), onClick = onSearchDest)
-                    .padding(start = 20.dp, end = 26.dp),
-                Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-            ) {
-                Glyph(Icons.Search, null, 34, Color(0xFF2A56F6))
-                Txt(stringResource(R.string.search_dest), 30, btnInk, bold = true)
             }
             if (tomtomNav.isActive) {
                 Row(

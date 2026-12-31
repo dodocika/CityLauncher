@@ -98,6 +98,10 @@
     <string name="map_3d">3D ปกติ</string>
     <string name="map_2d">2D</string>
     <string name="map_horizon">3D เห็นท้องฟ้า</string>
+    <string name="route_style">สไตล์เส้นนำทาง</string>
+    <string name="route_style_igo">ฟ้าขอบเหลือง (iGO)</string>
+    <string name="route_style_google">น้ำเงิน (Google)</string>
+    <string name="route_style_amap">เขียว (AMAP)</string>
     <string name="theme_mode">สีหน้าจอและแผนที่</string>
     <string name="theme_auto">ออโต้</string>
     <string name="theme_dark">มืด</string>
@@ -171,7 +175,6 @@
     <string name="car_base_highlight">สีไฮไลต์</string>
     <string name="car_base_compass">เข็มทิศ</string>
     <string name="share_to_nav">นำทางด้วย CityLauncher</string>
-    <string name="search_dest">ค้นหา</string>
     <string name="stop_nav">หยุด</string>
     <string name="dest_dialog_title">นำทางด้วยเส้น TomTom</string>
     <string name="dest_dialog_hint">พิมพ์ชื่อสถานที่ หรือวางลิงก์จาก Google Maps</string>

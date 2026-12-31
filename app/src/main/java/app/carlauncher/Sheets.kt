@@ -61,6 +61,7 @@ class SettingsActions(
     val setNightSky: (NightSky) -> Unit,
     val setCarView: (CarView) -> Unit,
     val setMapViewMode: (MapViewMode) -> Unit,
+    val setRouteStyle: (RouteStyle) -> Unit,
     val setMapCarIcon: (Boolean) -> Unit,
     val setMapCarBase: (CarBaseStyle) -> Unit,
     val setMapTraffic: (Boolean) -> Unit,
@@ -85,7 +86,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, mapViewMode: MapViewMode, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
         val carThumb = rememberPaintedCar(carModel.rearRes, carModel.rearMaskRes, carPaint)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
@@ -181,6 +182,15 @@ fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeM
                     MapViewMode.FLAT_2D to R.string.map_2d,
                 ).forEach { (mode, name) ->
                     Choice(stringResource(name), mode == mapViewMode, accent) { act.setMapViewMode(mode) }
+                }
+            }
+            Line(R.string.route_style) {
+                listOf(
+                    RouteStyle.IGO_NEON to R.string.route_style_igo,
+                    RouteStyle.GOOGLE_BLUE to R.string.route_style_google,
+                    RouteStyle.AMAP_GREEN to R.string.route_style_amap,
+                ).forEach { (style, name) ->
+                    Choice(stringResource(name), style == routeStyle, accent) { act.setRouteStyle(style) }
                 }
             }
             Line(R.string.nav_icon) {
