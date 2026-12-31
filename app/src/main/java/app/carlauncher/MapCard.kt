@@ -252,13 +252,15 @@ private fun updateTracedRoute(
     light: Boolean,
     showTraffic: Boolean,
     trafficLevel: TrafficLevel,
+    tomtomConfigured: Boolean,
 ) {
     runCatching {
-        val activeTraffic = if (showTraffic) trafficLevel else TrafficLevel.FREE
+        val activeTraffic = if (showTraffic && !tomtomConfigured) trafficLevel else TrafficLevel.FREE
         ensureRouteLayers(style, light, activeTraffic)
         val source = style.getSourceAs<GeoJsonSource>(ROUTE_GEO_SOURCE_ID) ?: return
         val jamSource = style.getSourceAs<GeoJsonSource>(ROUTE_JAM_SOURCE_ID) ?: return
-        if (nav == null || location == null) {
+        // When TomTom API is configured, rely cleanly on TomTom live traffic tiles without legacy guessed route/jam lines.
+        if (tomtomConfigured || nav == null || location == null) {
             source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
             jamSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
             return
@@ -420,6 +422,7 @@ fun LiveMap(
             }
         }
     }
+    val tomtomConfigured = remember(tomtomKey) { buildTomTomTrafficTileUrl(tomtomKey, true) != null }
     val desiredTrafficUrl = remember(showTraffic, tomtomKey, light) {
         if (showTraffic) buildTomTomTrafficTileUrl(tomtomKey, light) else null
     }
@@ -430,11 +433,11 @@ fun LiveMap(
             appliedTrafficUrl = desiredTrafficUrl
         }
     }
-    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, showTraffic, trafficLevel, routeTick) {
+    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, showTraffic, trafficLevel, tomtomConfigured, routeTick) {
         val m = map ?: return@LaunchedEffect
         val s = style ?: return@LaunchedEffect
         val v = view ?: return@LaunchedEffect
-        if (s.isFullyLoaded) updateTracedRoute(m, s, v, location, nav, light, showTraffic, trafficLevel)
+        if (s.isFullyLoaded) updateTracedRoute(m, s, v, location, nav, light, showTraffic, trafficLevel, tomtomConfigured)
     }
     // Lower car position (78% down in 3D, 62% down in 2D) so the road ahead fills the screen like Google Maps
     val puckBias = if (is3d) 0.56f else 0.24f

@@ -376,7 +376,7 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, kmh: Int?, accent: Accent, car
 
         // Google-Maps-style vivid blue road callout pill & live traffic status chip above the bottom-left Navigate button
         val roadBadge = nav?.roadBadgeLabel
-        val showJamChip = mapTraffic && nav != null && trafficLevel != TrafficLevel.FREE
+        val showJamChip = mapTraffic && !hasTomTom && nav != null && trafficLevel != TrafficLevel.FREE
         if (roadBadge != null || showJamChip || hasTomTom) {
             Column(
                 Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 120.dp),
@@ -394,11 +394,11 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, kmh: Int?, accent: Accent, car
                         Txt(roadBadge, 28, Color.White, bold = true)
                     }
                 }
-                if (showJamChip || hasTomTom) {
+                if (hasTomTom || showJamChip) {
                     val (dotColor, chipText) = when {
-                        showJamChip && trafficLevel == TrafficLevel.HEAVY -> Color(0xFFEA4335) to stringResource(R.string.traffic_heavy)
-                        showJamChip && trafficLevel == TrafficLevel.MODERATE -> Color(0xFFFBBC04) to stringResource(R.string.traffic_moderate)
-                        else -> Color(0xFF34A853) to stringResource(R.string.traffic_live)
+                        hasTomTom -> Color(0xFF34A853) to stringResource(R.string.traffic_live)
+                        trafficLevel == TrafficLevel.HEAVY -> Color(0xFFEA4335) to stringResource(R.string.traffic_heavy)
+                        else -> Color(0xFFFBBC04) to stringResource(R.string.traffic_moderate)
                     }
                     Row(
                         Modifier
