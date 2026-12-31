@@ -186,4 +186,21 @@
     <string name="dest_need_tomtom_key">กรุณาใส่คีย์ TomTom ฟรีในตั้งค่าก่อนใช้งานเส้นนำทางสีน้ำเงิน</string>
     <string name="dest_clipboard_empty">คลิปบอร์ดว่าง — กดคัดลอกลิงก์จาก Google Maps ก่อน</string>
     <string name="dest_stop_toast">หยุดการนำทาง TomTom แล้ว</string>
+    <string name="camera_alerts">แจ้งเตือนกล้องจับความเร็ว</string>
+    <string name="camera_alert_dist">ระยะเตือนล่วงหน้า</string>
+    <string name="camera_dist_500">500 ม.</string>
+    <string name="camera_dist_800">800 ม.</string>
+    <string name="camera_dist_1200">1.2 กม.</string>
+    <string name="camera_sound_mode">เสียงแจ้งเตือนกล้อง</string>
+    <string name="camera_sound_voice_beep">เสียงพูด + ปี๊บ</string>
+    <string name="camera_sound_beep">ปี๊บอย่างเดียว</string>
+    <string name="camera_sound_silent">เงียบ (โชว์จอ)</string>
+    <string name="camera_test_row">ทดสอบและข้อมูลกล้อง</string>
+    <string name="camera_test_btn">ทดสอบแจ้งเตือน</string>
+    <string name="camera_loaded_count">พบจุดกล้องในรัศมี 40 กม.: %1$d จุด</string>
+    <string name="camera_loading">กำลังโหลดจุดกล้องในพื้นที่…</string>
+    <string name="camera_type_speed">กล้องจับความเร็ว</string>
+    <string name="camera_type_redlight">กล้องฝ่าไฟแดง</string>
+    <string name="camera_slow_down">ลดความเร็ว!</string>
+    <string name="camera_preview_tag">ตัวอย่าง</string>
 </resources>

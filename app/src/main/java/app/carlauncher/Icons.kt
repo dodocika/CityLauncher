@@ -58,4 +58,5 @@ object Icons {
     val TurnRight = icon("turn_right", "M7 20v-7a3 3 0 0 1 3-3h8M14 6l4 4-4 4")
     val TurnUTurn = icon("turn_uturn", "M17 20V9a4 4 0 0 0-8 0v8M5 13l4 4 4-4")
     val TurnRoundabout = icon("turn_roundabout", "M12 20v-4M12 7a4.5 4.5 0 1 0 4.5 4.5M12 7V3M9 6l3-3 3 3")
+    val RadarCamera = icon("radar_camera", "M4 8.5A2.5 2.5 0 0 1 6.5 6h2l1.4-2h4.2l1.4 2h2A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-8zM12 9.2a3.3 3.3 0 1 0 0 6.6a3.3 3.3 0 1 0 0-6.6z")
 }

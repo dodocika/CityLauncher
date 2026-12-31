@@ -63,11 +63,13 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val trips = TripLog.get(app)
     val updater = AppUpdater(app)
     val tomtomNav = TomTomNavController()
+    val speedCameras = SpeedCameraController(app)
     var page by mutableStateOf<Page>(Page.Home)
     var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
 
     override fun onCleared() {
         tomtomNav.close()
+        speedCameras.close()
         super.onCleared()
     }
 }
@@ -206,9 +208,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(drive.location) {
+        LaunchedEffect(drive.location, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode) {
             if (drive.location != null) drive.refreshPlace(prefs.language)
             model.tomtomNav.onLocation(drive.location, prefs.tomtomKey)
+            val liveKmh = drive.location?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) }
+            model.speedCameras.onLocation(
+                location = drive.location,
+                speedKmh = liveKmh,
+                enabled = prefs.cameraAlerts,
+                alertDistMeters = prefs.cameraAlertDist,
+                soundMode = prefs.cameraSoundMode,
+            )
         }
         LaunchedEffect(model.tomtomNav.statusMessage) {
             val msg = model.tomtomNav.statusMessage ?: return@LaunchedEffect
@@ -290,7 +300,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, onRight = prefs.mapLayout == MapLayout.RIGHT_RUDDER)) {
                         Home(
-                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.map3d, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, model.tomtomNav, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
+                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.map3d, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, model.tomtomNav, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
                             HomeActions(
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
                                 searchDest = ::showDestinationDialog,
@@ -326,10 +336,18 @@ class MainActivity : ComponentActivity() {
                             Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
                             is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
                             Page.Settings -> SettingsSheet(
-                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.map3d, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
+                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.map3d, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
                                 SettingsActions(
                                     openGarage = { page = Page.Garage },
-                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMap3d = prefs::chooseMap3d, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog, setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
+                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMap3d = prefs::chooseMap3d, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog,
+                                    setCameraAlerts = prefs::chooseCameraAlerts,
+                                    setCameraAlertDist = prefs::chooseCameraAlertDist,
+                                    setCameraSoundMode = prefs::chooseCameraSoundMode,
+                                    testCameraAlert = {
+                                        model.speedCameras.triggerTestAlert(prefs.cameraSoundMode)
+                                        page = Page.Home
+                                    },
+                                    setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
                                     setAutoUpdate = { on ->
                                         prefs.chooseAutoUpdate(on)
                                         if (on && model.status.net != Net.NONE) {

@@ -219,6 +219,33 @@ class Prefs(context: Context) {
         sp.edit { putString("tomtom_key", cleaned) }
     }
 
+    /** Radarbot-style speed camera & red-light camera alerts (on/off). */
+    var cameraAlerts by mutableStateOf(sp.getBoolean("camera_alerts", true))
+        private set
+
+    fun chooseCameraAlerts(on: Boolean) {
+        cameraAlerts = on
+        sp.edit { putBoolean("camera_alerts", on) }
+    }
+
+    /** Advance warning distance for speed cameras in meters (500 / 800 / 1200). */
+    var cameraAlertDist by mutableStateOf(sp.getInt("camera_alert_dist", 800).let { if (it in listOf(500, 800, 1200)) it else 800 })
+        private set
+
+    fun chooseCameraAlertDist(meters: Int) {
+        cameraAlertDist = meters
+        sp.edit { putInt("camera_alert_dist", meters) }
+    }
+
+    /** Audio feedback style for speed camera alerts (Thai voice + beep, beep only, or silent). */
+    var cameraSoundMode by mutableStateOf(CameraSoundMode.fromId(sp.getString("camera_sound_mode", CameraSoundMode.VOICE_AND_BEEP.id)))
+        private set
+
+    fun chooseCameraSoundMode(mode: CameraSoundMode) {
+        cameraSoundMode = mode
+        sp.edit { putString("camera_sound_mode", mode.id) }
+    }
+
     var language: String
         get() = sp.getString("lang", "th")!!
         set(v) = sp.edit(commit = true) { putString("lang", v) } // the activity restarts right after

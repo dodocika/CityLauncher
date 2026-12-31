@@ -60,7 +60,7 @@ class HomeActions(
  * weather + trip + clock top-right, and a maximized live 3D map taking the main right area.
  */
 @Composable
-fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarView, carScene: CarSceneStyle, mapLayout: MapLayout, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, map3d: Boolean, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, tomtomNav: TomTomNavController, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, readyUpdate: ReleaseUpdate?, act: HomeActions) {
+fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarView, carScene: CarSceneStyle, mapLayout: MapLayout, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, map3d: Boolean, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, drive: Drive, media: Media, status: Status, air: Air, trip: Trip?, barShown: Boolean, slots: Map<String, AppEntry?>, repicked: Set<String>, readyUpdate: ReleaseUpdate?, act: HomeActions) {
     val rudder = mapLayout != MapLayout.NORMAL
     val top = if (barShown) 4.dp else if (rudder) 8.dp else 24.dp
     val bottomGap = if (rudder) 136.dp else 172.dp // Rudder: 112dp dock + 10dp bottom + 14dp gap (clears Maps PIP bottom cleanly)
@@ -100,7 +100,7 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                         Spacer(Modifier.weight(1f))
                         Clock(drive.place, status, barShown, Modifier.padding(top = 4.dp, end = 8.dp))
                     }
-                    MapPanel(drive, NavState.current, tomtomNav, kmh, accent, carModel, carPaint, themeMode, mapLight, map3d, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, themeMode, mapLight, map3d, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
             }
             MapLayout.LEFT_RUDDER -> {
@@ -125,14 +125,14 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                 }
                 Column(Modifier.padding(start = 546.dp, end = 16.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
                     CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
-                    MapPanel(drive, NavState.current, tomtomNav, kmh, accent, carModel, carPaint, themeMode, mapLight, map3d, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, themeMode, mapLight, map3d, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
             }
             MapLayout.RIGHT_RUDDER -> {
                 // Calibrated to TQ10 Right Rudder: Maps PIP x<=1453, Car + Music x=1470..1984, Top bar y=8..90 (clears Maps y>=101)
                 Column(Modifier.padding(start = 16.dp, end = 546.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
                     CompactTopBar(drive.weather, trip, drive.place, status, barShown, act)
-                    MapPanel(drive, NavState.current, tomtomNav, kmh, accent, carModel, carPaint, themeMode, mapLight, map3d, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, themeMode, mapLight, map3d, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
                 Column(Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = top, bottom = bottomGap).width(514.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
                     CarPanel(
@@ -347,7 +347,7 @@ private fun TripCard(trip: Trip?, act: HomeActions) {
 }
 
 @Composable
-private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController, kmh: Int?, accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLight: Boolean, map3d: Boolean, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, onCycleThemeMode: () -> Unit, open: () -> Unit, onSearchDest: () -> Unit, onStopTomTomNav: () -> Unit, modifier: Modifier) {
+private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, cameraAlerts: Boolean, kmh: Int?, accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLight: Boolean, map3d: Boolean, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, onCycleThemeMode: () -> Unit, open: () -> Unit, onSearchDest: () -> Unit, onStopTomTomNav: () -> Unit, modifier: Modifier) {
     var zoom by remember { mutableDoubleStateOf(16.6) }
     val btnFill = if (mapLight) Color(0xECFFFFFF) else Color(0xEB0C0D10)
     val btnBorder = if (mapLight) Color(0x28000000) else Color(0x24FFFFFF)
@@ -360,6 +360,7 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
     }
     val displayNav = tomtomNavInfo ?: nav
     val isTomTomActive = tomtomNavInfo != null
+    val activeCameraAlert = speedCameras.activeAlert
     val trafficLevel = remember(kmh, displayNav?.eta, mapTraffic) {
         if (mapTraffic && displayNav != null) estimateTrafficLevel(kmh, displayNav.eta) else TrafficLevel.FREE
     }
@@ -384,57 +385,73 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
             zoom = zoom,
             tomtomRoutePoints = tomtomProgress?.trimmedPoints ?: tomtomRoute?.points,
             tomtomDest = tomtomRoute?.dest,
+            showCameras = cameraAlerts,
+            speedCameras = speedCameras.cameras,
             modifier = Modifier.fillMaxSize(),
         )
         // Tap anywhere on the map body to open Google Maps
         Box(Modifier.fillMaxSize().tap(34, stringResource(R.string.open_maps), onClick = open))
 
-        // Live Turn-by-Turn banner: TomTom route takes priority when active, otherwise Google Maps notification
-        if (tomtomLoading != null && tomtomNavInfo == null) {
-            Row(
-                Modifier
-                    .align(Alignment.TopStart)
-                    .padding(18.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(Color(0xF5005B52))
-                    .padding(horizontal = 28.dp, vertical = 20.dp),
-                Arrangement.spacedBy(20.dp),
-                Alignment.CenterVertically,
+        // Top overlay stack: Turn-by-Turn banner + Radarbot-style Speed Camera alert card (never overlap)
+        val hasTopBanner = (tomtomLoading != null && tomtomNavInfo == null) || displayNav != null || activeCameraAlert != null
+        if (hasTopBanner) {
+            Column(
+                Modifier.align(Alignment.TopStart).padding(18.dp).fillMaxWidth(),
+                Arrangement.spacedBy(12.dp),
             ) {
-                Glyph(Icons.Search, null, 48, Color.White)
-                BasicText(
-                    tomtomLoading,
-                    style = TextStyle(color = Color.White, fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    Modifier
-                        .size(68.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x33FFFFFF))
-                        .tap(34, stringResource(R.string.stop_nav), onClick = onStopTomTomNav),
-                    Alignment.Center,
-                ) {
-                    Glyph(Icons.Close, null, 34, Color.White)
+                if (tomtomLoading != null && tomtomNavInfo == null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(Color(0xF5005B52))
+                            .padding(horizontal = 28.dp, vertical = 20.dp),
+                        Arrangement.spacedBy(20.dp),
+                        Alignment.CenterVertically,
+                    ) {
+                        Glyph(Icons.Search, null, 48, Color.White)
+                        BasicText(
+                            tomtomLoading,
+                            style = TextStyle(color = Color.White, fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x33FFFFFF))
+                                .tap(34, stringResource(R.string.stop_nav), onClick = onStopTomTomNav),
+                            Alignment.Center,
+                        ) {
+                            Glyph(Icons.Close, null, 34, Color.White)
+                        }
+                    }
+                } else if (displayNav != null) {
+                    NavBanner(
+                        nav = displayNav,
+                        onClick = {
+                            if (isTomTomActive) {
+                                onSearchDest()
+                            } else {
+                                val sent = displayNav.openIntent?.let { runCatching { it.send(); true }.getOrDefault(false) } ?: false
+                                if (!sent) open()
+                            }
+                        },
+                        onStop = if (isTomTomActive) onStopTomTomNav else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (activeCameraAlert != null) {
+                    CameraAlertBanner(
+                        alert = activeCameraAlert,
+                        onClick = { if (activeCameraAlert.isPreview) speedCameras.dismissPreview() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
-        } else if (displayNav != null) {
-            NavBanner(
-                nav = displayNav,
-                onClick = {
-                    if (isTomTomActive) {
-                        onSearchDest()
-                    } else {
-                        val sent = displayNav.openIntent?.let { runCatching { it.send(); true }.getOrDefault(false) } ?: false
-                        if (!sent) open()
-                    }
-                },
-                onStop = if (isTomTomActive) onStopTomTomNav else null,
-                modifier = Modifier.align(Alignment.TopStart).padding(18.dp).fillMaxWidth(),
-            )
         }
 
         // Google-Maps-style vivid blue road callout pill & live traffic status chip above the bottom-left buttons
@@ -621,6 +638,108 @@ private fun NavBanner(nav: NavInfo, onClick: () -> Unit, onStop: (() -> Unit)? =
                 )
             }
         }
+    }
+}
+
+/** Radarbot-style floating speed/red-light camera warning card with Thai circular speed-limit sign and live countdown. */
+@Composable
+private fun CameraAlertBanner(alert: CameraAlert, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val cam = alert.camera
+    val bgColor = if (alert.overspeed) Color(0xF2C62828) else Color(0xF2181C24)
+    val borderColor = if (alert.overspeed) Color(0xFFFF8A80) else Color(0xFFFF6D00)
+    val titleRes = if (cam.kind == CameraKind.RED_LIGHT) R.string.camera_type_redlight else R.string.camera_type_speed
+    val distLabel = formatThaiDistance(alert.distanceMeters)
+
+    Row(
+        modifier
+            .clip(RoundedCornerShape(28.dp))
+            .background(bgColor)
+            .border(3.dp, borderColor, RoundedCornerShape(28.dp))
+            .tap(28, stringResource(titleRes), onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        Arrangement.spacedBy(20.dp),
+        Alignment.CenterVertically,
+    ) {
+        // Authentic Thai circular speed limit sign (or vivid camera icon badge when speed limit is unspecified)
+        val limit = cam.maxSpeedKmh
+        if (limit != null) {
+            Box(
+                Modifier
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(9.dp, Color(0xFFD93025), CircleShape),
+                Alignment.Center,
+            ) {
+                BasicText(
+                    limit.toString(),
+                    style = TextStyle(color = Color(0xFF111318), fontSize = if (limit >= 100) 32.sp else 38.sp, fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1,
+                )
+            }
+        } else {
+            Box(
+                Modifier
+                    .size(92.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFD93025))
+                    .border(4.dp, Color.White, CircleShape),
+                Alignment.Center,
+            ) {
+                Glyph(Icons.RadarCamera, null, 48, Color.White)
+            }
+        }
+
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Glyph(Icons.RadarCamera, null, 30, if (alert.overspeed) Color(0xFFFFE082) else Color(0xFFFF9100))
+                BasicText(
+                    stringResource(titleRes),
+                    style = TextStyle(color = Color.White, fontSize = 36.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (alert.isPreview) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x33FFFFFF))
+                            .padding(horizontal = 12.dp, vertical = 3.dp),
+                    ) {
+                        Txt(stringResource(R.string.camera_preview_tag), 20, Color.White, bold = true)
+                    }
+                }
+            }
+            val subText = when {
+                alert.overspeed -> stringResource(R.string.camera_slow_down)
+                !cam.roadName.isNullOrBlank() -> cam.roadName
+                else -> null
+            }
+            if (subText != null) {
+                BasicText(
+                    subText,
+                    style = TextStyle(
+                        color = if (alert.overspeed) Color(0xFFFFEE58) else Color(0xFFD0D6E0),
+                        fontSize = 26.sp,
+                        lineHeight = 32.sp,
+                        fontWeight = if (alert.overspeed) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        BasicText(
+            distLabel,
+            style = TextStyle(
+                color = if (alert.overspeed) Color(0xFFFFEE58) else Color(0xFFFFAB40),
+                fontSize = 44.sp,
+                lineHeight = 50.sp,
+                fontWeight = FontWeight.ExtraBold,
+            ),
+            maxLines = 1,
+        )
     }
 }
 

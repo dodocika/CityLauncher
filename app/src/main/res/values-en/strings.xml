@@ -186,4 +186,21 @@
     <string name="dest_need_tomtom_key">Add your free TomTom API key in Settings first.</string>
     <string name="dest_clipboard_empty">Clipboard is empty — copy a link from Google Maps first.</string>
     <string name="dest_stop_toast">TomTom navigation stopped</string>
+    <string name="camera_alerts">Speed camera alerts</string>
+    <string name="camera_alert_dist">Warning distance</string>
+    <string name="camera_dist_500">500 m</string>
+    <string name="camera_dist_800">800 m</string>
+    <string name="camera_dist_1200">1.2 km</string>
+    <string name="camera_sound_mode">Camera alert audio</string>
+    <string name="camera_sound_voice_beep">Voice + Beep</string>
+    <string name="camera_sound_beep">Beep only</string>
+    <string name="camera_sound_silent">Silent (visual)</string>
+    <string name="camera_test_row">Test &amp; camera database</string>
+    <string name="camera_test_btn">Test alert</string>
+    <string name="camera_loaded_count">Cameras within 40 km: %1$d</string>
+    <string name="camera_loading">Loading nearby cameras…</string>
+    <string name="camera_type_speed">Speed camera</string>
+    <string name="camera_type_redlight">Red-light camera</string>
+    <string name="camera_slow_down">Slow down!</string>
+    <string name="camera_preview_tag">Demo</string>
 </resources>

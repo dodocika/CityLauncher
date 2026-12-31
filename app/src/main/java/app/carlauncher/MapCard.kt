@@ -116,6 +116,41 @@ private const val ROUTE_JAM_CASING_ID = "nav_route_jam_casing"
 private const val ROUTE_JAM_INNER_ID = "nav_route_jam_inner"
 private const val ROUTE_DEST_SOURCE_ID = "nav_route_dest_src"
 private const val ROUTE_DEST_LAYER_ID = "nav_route_dest_pin"
+private const val SPEED_CAMERA_SOURCE_ID = "speed_cam_src"
+private const val SPEED_CAMERA_LAYER_ID = "speed_cam_layer"
+
+private fun syncSpeedCameraLayer(style: Style, cameras: List<SpeedCamera>, show: Boolean) {
+    runCatching {
+        if (style.getSource(SPEED_CAMERA_SOURCE_ID) == null) {
+            style.addSource(GeoJsonSource(SPEED_CAMERA_SOURCE_ID, FeatureCollection.fromFeatures(emptyList())))
+        }
+        if (style.getLayer(SPEED_CAMERA_LAYER_ID) == null) {
+            val layer = CircleLayer(SPEED_CAMERA_LAYER_ID, SPEED_CAMERA_SOURCE_ID).withProperties(
+                PropertyFactory.circleColor("#FF6D00"),
+                PropertyFactory.circleRadius(
+                    Expression.interpolate(
+                        Expression.linear(),
+                        Expression.zoom(),
+                        Expression.stop(10, 4.5f),
+                        Expression.stop(14, 7.5f),
+                        Expression.stop(17, 10.5f),
+                    ),
+                ),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(3f),
+            )
+            val anchor = listOf("building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
+            if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
+        }
+        val src = style.getSourceAs<GeoJsonSource>(SPEED_CAMERA_SOURCE_ID) ?: return
+        if (!show || cameras.isEmpty()) {
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+        } else {
+            val feats = cameras.map { Feature.fromGeometry(MapPoint.fromLngLat(it.lon, it.lat)) }
+            src.setGeoJson(FeatureCollection.fromFeatures(feats))
+        }
+    }
+}
 
 /** Builds the TomTom Raster Traffic Flow v4 tile URL (transparent PNG overlay) for light/dark themes. */
 fun buildTomTomTrafficTileUrl(apiKey: String, light: Boolean): String? {
@@ -418,6 +453,8 @@ fun LiveMap(
     zoom: Double = 16.6,
     tomtomRoutePoints: List<GeoPt>? = null,
     tomtomDest: TomTomDest? = null,
+    showCameras: Boolean = false,
+    speedCameras: List<SpeedCamera> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -469,6 +506,10 @@ fun LiveMap(
             syncTomTomTrafficLayer(s, desiredTrafficUrl, light)
             appliedTrafficUrl = desiredTrafficUrl
         }
+    }
+    LaunchedEffect(style, speedCameras, showCameras) {
+        val s = style ?: return@LaunchedEffect
+        if (s.isFullyLoaded) syncSpeedCameraLayer(s, speedCameras, showCameras)
     }
     LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest, routeTick) {
         val m = map ?: return@LaunchedEffect
