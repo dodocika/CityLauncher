@@ -773,9 +773,9 @@ private fun MapCarMarker(
     val glassTop = Color(0xFF2B3548)
     val glassBot = Color(0xFF161C27)
 
-    val isPickup = carModel == CarModel.TOYOTA_REVO
-    val isSuv = carModel == CarModel.HONDA_HRV || carModel == CarModel.TOYOTA_FORTUNER
-    val isHatch = carModel == CarModel.HONDA_JAZZ
+    val isPickup = carModel.bodyType == CarBodyType.PICKUP
+    val isSuv = carModel.bodyType == CarBodyType.SUV
+    val isHatch = carModel.bodyType == CarBodyType.HATCH
 
     Canvas(modifier) {
         val w = size.width

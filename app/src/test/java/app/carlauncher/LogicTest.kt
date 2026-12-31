@@ -144,18 +144,28 @@ class LogicTest {
     }
 
     @Test fun garageCatalogAndPaintShaderWorkCleanly() {
-        assertTrue(CarModel.byBrand(CarBrand.HONDA).size >= 4)
-        assertTrue(CarModel.byBrand(CarBrand.TOYOTA).size >= 4)
+        assertEquals(5, CarBrand.entries.size)
+        assertEquals(4, CarModel.byBrand(CarBrand.TOYOTA).size)
+        assertEquals(5, CarModel.byBrand(CarBrand.HONDA).size)
+        assertEquals(4, CarModel.byBrand(CarBrand.MITSUBISHI).size)
+        assertEquals(2, CarModel.byBrand(CarBrand.FORD).size)
+        assertEquals(6, CarModel.byBrand(CarBrand.MAZDA).size)
+        assertEquals(21, CarModel.entries.size)
+        assertEquals(5, CarPaint.entries.size)
+        assertEquals(0xC0C0C0, CarPaint.SILVER.paintRgb)
+        assertEquals(0x6E7278, CarPaint.GRAY.paintRgb)
+        assertEquals(0x1A1A1A, CarPaint.BLACK.paintRgb)
+        assertEquals(0xB22222, CarPaint.RED.paintRgb)
         assertEquals(CarModel.HONDA_CITY, CarModel.fromId("unknown"))
         assertEquals(CarPaint.WHITE, CarPaint.fromId(null))
 
-        // White pixel inside mask becomes red; pixel outside mask (e.g. dark window/trim) stays untouched
+        // White pixel inside mask becomes red (#B22222); pixel outside mask (e.g. dark window/trim) stays untouched
         val pixels = intArrayOf(0xFFF2F2F2.toInt(), 0xFF282C34.toInt())
         val mask = intArrayOf(0xFFFFFFFF.toInt(), 0xFF000000.toInt())
-        recolorCarPixels(pixels, mask, 0xD61E2A)
+        recolorCarPixels(pixels, mask, 0xB22222)
         val r0 = (pixels[0] ushr 16) and 0xFF
         val b0 = pixels[0] and 0xFF
-        assertTrue(r0 > 180 && b0 < 90)
+        assertTrue(r0 > 160 && b0 < 90)
         assertEquals(0xFF282C34.toInt(), pixels[1])
 
         assertEquals(MapLayout.LEFT_RUDDER, MapLayout.fromId("left_rudder"))

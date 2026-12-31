@@ -113,14 +113,11 @@
     <string name="car_model">Popular models</string>
     <string name="car_color">Car colour</string>
     <string name="car_rear_only_note">This model uses 3D rear highway view</string>
-    <string name="car_color_white">Pearl White</string>
+    <string name="car_color_white">White</string>
     <string name="car_color_silver">Silver</string>
     <string name="car_color_gray">Gray</string>
     <string name="car_color_black">Black</string>
     <string name="car_color_red">Red</string>
-    <string name="car_color_blue">Blue</string>
-    <string name="car_color_bronze">Bronze</string>
-    <string name="car_color_yellow">Yellow</string>
     <string name="map_layout">Map layout (Rudder)</string>
     <string name="layout_normal">Standard</string>
     <string name="layout_left_rudder">Left Rudder (Maps right)</string>
