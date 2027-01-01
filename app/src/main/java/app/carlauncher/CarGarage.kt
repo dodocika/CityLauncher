@@ -158,6 +158,17 @@ enum class CarModel(
         rearRes = R.drawable.car_brio_rear,
         rearMaskRes = R.drawable.car_brio_rear_mask,
     ),
+    HONDA_JAZZ(
+        id = "jazz",
+        brand = CarBrand.HONDA,
+        modelName = "Jazz",
+        bodyType = CarBodyType.HATCH,
+        rearRes = R.drawable.car_jazz_rear,
+        rearMaskRes = R.drawable.car_jazz_rear_mask,
+        frontRes = R.drawable.car_jazz_front,
+        frontMaskRes = R.drawable.car_jazz_front_mask,
+        wheels = WheelSpec(0.062f, 0.682f, 0.024f, 0.118f, 0.374f, 0.784f, 0.034f, 0.134f),
+    ),
 
     // 3. Mitsubishi (มิตซูบิชิ)
     MITSUBISHI_TRITON(
@@ -265,7 +276,6 @@ enum class CarModel(
 
     companion object {
         fun fromId(id: String?): CarModel = when (id) {
-            "jazz" -> HONDA_BRIO
             "altis" -> TOYOTA_YARIS_ATIV
             else -> entries.firstOrNull { it.id == id } ?: HONDA_CITY
         }
