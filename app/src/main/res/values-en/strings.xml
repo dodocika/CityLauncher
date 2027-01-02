@@ -208,14 +208,9 @@
     <string name="camera_import_row">Offline camera database</string>
     <string name="camera_import_btn">Import (.csv/.gpx/.txt)</string>
     <string name="camera_clear_btn">Clear mine (%1$d)</string>
-    <string name="camera_import_tip">Supports iGO SpeedCam.txt, Garmin .csv, .gpx · Tap +Camera on the map to pin (hold to set limit/red-light)</string>
-    <string name="camera_pin_btn">+ Camera</string>
-    <string name="camera_pin_dialog_title">Pin camera here</string>
-    <string name="camera_pin_opt_speed">Speed camera %1$d km/h</string>
-    <string name="camera_pin_no_gps">Waiting for GPS fix before pinning</string>
-    <string name="camera_pinned_toast">Camera pinned (%1$d saved)</string>
+    <string name="camera_import_tip">Supports iGO SpeedCam.txt, Garmin .csv, and .gpx — merged automatically with OSM cameras</string>
     <string name="camera_importing_toast">Importing camera file…</string>
     <string name="camera_imported_toast">Imported %1$d cameras (%2$d saved)</string>
     <string name="camera_import_empty_toast">No camera coordinates found (supports .csv / .gpx / SpeedCam.txt)</string>
-    <string name="camera_cleared_toast">Cleared pinned &amp; imported cameras</string>
+    <string name="camera_cleared_toast">Cleared imported camera file</string>
 </resources>

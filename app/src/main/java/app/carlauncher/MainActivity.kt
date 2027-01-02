@@ -307,8 +307,6 @@ class MainActivity : ComponentActivity() {
                             accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, model.tomtomNav, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
                             HomeActions(
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
-                                pinCamera = { pinSpeedCameraHere(askDetails = false) },
-                                pinCameraDetailed = { pinSpeedCameraHere(askDetails = true) },
                                 searchDest = ::showDestinationDialog,
                                 stopTomTomNav = { model.tomtomNav.stop(); message(R.string.dest_stop_toast) },
                                 openPlayer = { openPlayer(apps) { openSlot(YT_MUSIC) } },
@@ -605,55 +603,6 @@ class MainActivity : ComponentActivity() {
         packageManager.setComponentEnabledSetting(homeAlias, state, PackageManager.DONT_KILL_APP)
         if (!on) isHome = false // turning on is only true once the user has picked us, see onResume
         if (on) tryStart(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS))
-    }
-
-    /** Pins a speed/red-light camera at the car's current GPS position (1-tap instant or long-press detail picker). */
-    private fun pinSpeedCameraHere(askDetails: Boolean) {
-        val loc = drive.location
-        if (loc == null) {
-            message(R.string.camera_pin_no_gps)
-            return
-        }
-        val road = drive.place?.short
-        if (!askDetails) {
-            if (model.speedCameras.pinCameraHere(loc, CameraKind.SPEED, null, road)) {
-                Toast.makeText(
-                    this,
-                    getString(R.string.camera_pinned_toast, model.speedCameras.customCount),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            return
-        }
-        val options = arrayOf(
-            getString(R.string.camera_pin_opt_speed, 60),
-            getString(R.string.camera_pin_opt_speed, 80),
-            getString(R.string.camera_pin_opt_speed, 90),
-            getString(R.string.camera_pin_opt_speed, 100),
-            getString(R.string.camera_pin_opt_speed, 120),
-            getString(R.string.camera_type_redlight),
-        )
-        android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.camera_pin_dialog_title)
-            .setItems(options) { _, which ->
-                val (kind, limit) = when (which) {
-                    0 -> CameraKind.SPEED to 60
-                    1 -> CameraKind.SPEED to 80
-                    2 -> CameraKind.SPEED to 90
-                    3 -> CameraKind.SPEED to 100
-                    4 -> CameraKind.SPEED to 120
-                    else -> CameraKind.RED_LIGHT to null
-                }
-                if (model.speedCameras.pinCameraHere(loc, kind, limit, road)) {
-                    Toast.makeText(
-                        this,
-                        getString(R.string.camera_pinned_toast, model.speedCameras.customCount),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
     }
 
     /** Reads a user-selected `.csv`, `.gpx`, or iGO `SpeedCam.txt` file safely and imports its speed cameras offline. */

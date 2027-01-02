@@ -38,8 +38,6 @@ class HomeActions(
     val allowLocation: () -> Unit,
     val allowMusic: () -> Unit,
     val openMaps: () -> Unit,
-    val pinCamera: () -> Unit,
-    val pinCameraDetailed: () -> Unit,
     val searchDest: () -> Unit,
     val stopTomTomNav: () -> Unit,
     val openPlayer: () -> Unit,
@@ -106,7 +104,7 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                         Spacer(Modifier.weight(1f))
                         Clock(drive.place, status, barShown, Modifier.padding(top = 4.dp, end = 8.dp))
                     }
-                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.pinCamera, act.pinCameraDetailed, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
             }
             MapLayout.LEFT_RUDDER -> {
@@ -131,14 +129,14 @@ fun Home(accent: Accent, carModel: CarModel, carPaint: CarPaint, carView: CarVie
                 }
                 Column(Modifier.padding(start = 546.dp, end = 16.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
                     CompactTopBar(displayWeather, isDaylight, trip, drive.place, status, barShown, act)
-                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.pinCamera, act.pinCameraDetailed, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
             }
             MapLayout.RIGHT_RUDDER -> {
                 // Calibrated to TQ10 Right Rudder: Maps PIP x<=1453, Car + Music x=1470..1984, Top bar y=8..90 (clears Maps y>=101)
                 Column(Modifier.padding(start = 16.dp, end = 546.dp, top = top, bottom = bottomGap).fillMaxSize(), Arrangement.spacedBy(10.dp)) {
                     CompactTopBar(displayWeather, isDaylight, trip, drive.place, status, barShown, act)
-                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.pinCamera, act.pinCameraDetailed, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
+                    MapPanel(drive, NavState.current, tomtomNav, speedCameras, cameraAlerts, kmh, accent, carModel, carPaint, nightSky, themeMode, mapLight, mapViewMode, routeStyle, mapCarIcon, mapCarBase, mapTraffic, tomtomKey, act.cycleThemeMode, act.openMaps, act.searchDest, act.stopTomTomNav, Modifier.fillMaxWidth().weight(1f))
                 }
                 Column(Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = top, bottom = bottomGap).width(514.dp).fillMaxHeight(), Arrangement.spacedBy(12.dp)) {
                     CarPanel(
@@ -353,7 +351,7 @@ private fun TripCard(trip: Trip?, act: HomeActions) {
 }
 
 @Composable
-private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, cameraAlerts: Boolean, kmh: Int?, accent: Accent, carModel: CarModel, carPaint: CarPaint, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, onCycleThemeMode: () -> Unit, open: () -> Unit, onPinCamera: () -> Unit, onPinCameraDetailed: () -> Unit, onSearchDest: () -> Unit, onStopTomTomNav: () -> Unit, modifier: Modifier) {
+private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController, speedCameras: SpeedCameraController, cameraAlerts: Boolean, kmh: Int?, accent: Accent, carModel: CarModel, carPaint: CarPaint, nightSky: NightSky, themeMode: ThemeMode, mapLight: Boolean, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, onCycleThemeMode: () -> Unit, open: () -> Unit, onSearchDest: () -> Unit, onStopTomTomNav: () -> Unit, modifier: Modifier) {
     var zoom by remember { mutableDoubleStateOf(16.6) }
     val btnFill = if (mapLight) Color(0xECFFFFFF) else Color(0xEB0C0D10)
     val btnBorder = if (mapLight) Color(0x28000000) else Color(0x24FFFFFF)
@@ -471,10 +469,10 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
                             .clip(RoundedCornerShape(20.dp))
                             .background(Color(0xF02848F2))
                             .border(2.dp, Color(0x55FFFFFF), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 22.dp, vertical = 10.dp),
+                            .padding(horizontal = 24.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Txt(roadBadge, 28, Color.White, bold = true)
+                        Txt(roadBadge, 32, Color.White, bold = true)
                     }
                 }
                 if (hasTomTom || showJamChip) {
@@ -499,7 +497,7 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
             }
         }
 
-        // Floating Navigate (+ Pin Camera when camera alerts on, + Stop when TomTom route active) pills in bottom-left
+        // Floating Navigate (+ Stop when TomTom route active) pills in bottom-left
         Row(
             Modifier.align(Alignment.BottomStart).padding(20.dp),
             Arrangement.spacedBy(12.dp),
@@ -514,18 +512,6 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
             ) {
                 Glyph(Icons.Arrow, null, 38, accent.color)
                 Txt(stringResource(R.string.open_maps), 30, btnInk, bold = true)
-            }
-            if (cameraAlerts) {
-                Row(
-                    Modifier.height(86.dp)
-                        .card(26, btnFill).border(2.dp, btnBorder, RoundedCornerShape(26.dp))
-                        .tap(26, stringResource(R.string.camera_pin_btn), onLong = onPinCameraDetailed, onClick = onPinCamera)
-                        .padding(start = 20.dp, end = 24.dp),
-                    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-                ) {
-                    Glyph(Icons.RadarCamera, null, 34, Color(0xFFFF6D00))
-                    Txt(stringResource(R.string.camera_pin_btn), 28, btnInk, bold = true)
-                }
             }
             if (tomtomNav.isActive) {
                 Row(
@@ -564,7 +550,7 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
     }
 }
 
-/** Slim Google-Maps-style dark teal turn-by-turn header positioned above the map card so it never covers the sky. */
+/** High-legibility Google-Maps-style dark teal turn-by-turn header positioned above the map card so it never covers the sky. */
 @Composable
 private fun NavBanner(nav: NavInfo, onClick: () -> Unit, onStop: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     val tealMain = Color(0xFF005B52)
@@ -582,31 +568,31 @@ private fun NavBanner(nav: NavInfo, onClick: () -> Unit, onStop: (() -> Unit)? =
             .clip(RoundedCornerShape(28.dp))
             .background(tealMain)
             .tap(28, stringResource(R.string.open_maps), onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        Arrangement.spacedBy(18.dp),
+            .padding(horizontal = 26.dp, vertical = 16.dp),
+        Arrangement.spacedBy(20.dp),
         Alignment.CenterVertically,
     ) {
         if (nav.icon != null) {
             Image(
                 nav.icon,
                 null,
-                Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)),
+                Modifier.size(74.dp).clip(RoundedCornerShape(16.dp)),
                 colorFilter = if (nav.tintIcon) ColorFilter.tint(Color.White) else null,
             )
         } else {
-            Glyph(fallbackArrow, null, 56, Color.White)
+            Glyph(fallbackArrow, null, 68, Color.White)
         }
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
             BasicText(
                 nav.primary,
-                style = TextStyle(color = Color.White, fontSize = 38.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = Color.White, fontSize = 50.sp, lineHeight = 56.sp, fontWeight = FontWeight.ExtraBold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!nav.secondary.isNullOrBlank()) {
                 BasicText(
                     nav.secondary,
-                    style = TextStyle(color = Color(0xFFE0F2F1), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium),
+                    style = TextStyle(color = Color(0xFFF2FFFD), fontSize = 35.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -615,15 +601,15 @@ private fun NavBanner(nav: NavInfo, onClick: () -> Unit, onStop: (() -> Unit)? =
         if (!nav.eta.isNullOrBlank()) {
             Box(
                 Modifier
-                    .widthIn(max = 520.dp)
-                    .clip(RoundedCornerShape(18.dp))
+                    .widthIn(max = 580.dp)
+                    .clip(RoundedCornerShape(20.dp))
                     .background(tealSub)
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
                 Alignment.Center,
             ) {
                 BasicText(
                     nav.eta,
-                    style = TextStyle(color = Color.White, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold),
+                    style = TextStyle(color = Color.White, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -632,13 +618,13 @@ private fun NavBanner(nav: NavInfo, onClick: () -> Unit, onStop: (() -> Unit)? =
         if (onStop != null) {
             Box(
                 Modifier
-                    .size(60.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
                     .background(Color(0x33FFFFFF))
-                    .tap(30, stringResource(R.string.stop_nav), onClick = onStop),
+                    .tap(32, stringResource(R.string.stop_nav), onClick = onStop),
                 Alignment.Center,
             ) {
-                Glyph(Icons.Close, null, 30, Color.White)
+                Glyph(Icons.Close, null, 32, Color.White)
             }
         }
     }

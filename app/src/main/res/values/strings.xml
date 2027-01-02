@@ -208,14 +208,9 @@
     <string name="camera_import_row">ไฟล์จุดกล้องไทย (ออฟไลน์)</string>
     <string name="camera_import_btn">นำเข้าไฟล์ (.csv/.gpx/.txt)</string>
     <string name="camera_clear_btn">ล้างจุดของฉัน (%1$d)</string>
-    <string name="camera_import_tip">รองรับ SpeedCam.txt (iGO), .csv (Garmin), .gpx · แตะปุ่ม +กล้อง บนแผนที่เพื่อปักหมุดเอง (กดค้างเลือกความเร็ว/ไฟแดง)</string>
-    <string name="camera_pin_btn">+ กล้อง</string>
-    <string name="camera_pin_dialog_title">ปักหมุดกล้องตำแหน่งนี้</string>
-    <string name="camera_pin_opt_speed">กล้องจับความเร็ว %1$d กม./ชม.</string>
-    <string name="camera_pin_no_gps">รอสัญญาณ GPS ก่อนปักหมุดกล้อง</string>
-    <string name="camera_pinned_toast">บันทึกจุดกล้องแล้ว (ของฉัน %1$d จุด)</string>
+    <string name="camera_import_tip">รองรับไฟล์ SpeedCam.txt (iGO), .csv (Garmin), และ .gpx โดยจะรวมกับฐานข้อมูล OSM อัตโนมัติ</string>
     <string name="camera_importing_toast">กำลังนำเข้าไฟล์จุดกล้อง…</string>
     <string name="camera_imported_toast">นำเข้าจุดกล้องเพิ่ม %1$d จุดแล้ว (รวมของฉัน %2$d จุด)</string>
     <string name="camera_import_empty_toast">ไม่พบพิกัดกล้องในไฟล์นี้ (รองรับ .csv / .gpx / SpeedCam.txt)</string>
-    <string name="camera_cleared_toast">ล้างจุดกล้องที่ปักหมุด/นำเข้าแล้ว</string>
+    <string name="camera_cleared_toast">ล้างไฟล์จุดกล้องที่นำเข้าแล้ว</string>
 </resources>

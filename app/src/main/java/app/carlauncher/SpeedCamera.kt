@@ -854,35 +854,6 @@ class SpeedCameraController(private val appContext: Context) {
         }
     }
 
-    /** Pins a speed or red-light camera at [location] immediately and persists it offline. */
-    fun pinCameraHere(
-        location: Location?,
-        kind: CameraKind = CameraKind.SPEED,
-        maxSpeedKmh: Int? = null,
-        roadName: String? = null,
-    ): Boolean {
-        val loc = location ?: return false
-        val id = customCameraId(loc.latitude, loc.longitude)
-        val dir = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing.toDouble() else null
-        val entry = SpeedCamera(
-            id = id,
-            lat = loc.latitude,
-            lon = loc.longitude,
-            kind = kind,
-            maxSpeedKmh = maxSpeedKmh,
-            directionDeg = dir,
-            roadName = roadName?.takeIf { it.isNotBlank() },
-        )
-        // Put the newest pin first so it overrides any previous entry within 20m at the same spot
-        customCameras = deduplicateCameras(listOf(entry) + customCameras, minSepMeters = 20.0)
-        // Do not blast an alert for the camera the driver just pinned right now
-        lastAlertedMs[id] = System.currentTimeMillis()
-        rebuildMerged()
-        val snapshot = customCameras
-        scope.launch { saveCustomCameras(snapshot) }
-        return true
-    }
-
     /** Imports cameras from `.csv`, `.gpx`, or iGO `SpeedCam.txt` text; returns count of newly added points. */
     suspend fun importCamerasFromText(rawText: String): Int {
         val parsed = withContext(Dispatchers.Default) { parseSpeedCameraFile(rawText) }
