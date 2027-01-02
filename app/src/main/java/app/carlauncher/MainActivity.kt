@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
@@ -91,6 +92,9 @@ class MainActivity : ComponentActivity() {
     private companion object { var latest: WeakReference<MainActivity>? = null }
 
     private val askLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { drive.start(); recordTrips() }
+    private val pickCameraFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importCameraFileUri(uri)
+    }
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base.inAppLanguage())
@@ -314,6 +318,8 @@ class MainActivity : ComponentActivity() {
                             HomeActions(
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
                                 openRadarbot = { openRadarbot(returnToHome = false) },
+                                pinCamera = { pinSpeedCameraHere(askDetails = false) },
+                                pinCameraDetailed = { pinSpeedCameraHere(askDetails = true) },
                                 searchDest = ::showDestinationDialog,
                                 stopTomTomNav = { model.tomtomNav.stop(); message(R.string.dest_stop_toast) },
                                 openPlayer = { openPlayer(apps) { openSlot(YT_MUSIC) } },
@@ -349,7 +355,7 @@ class MainActivity : ComponentActivity() {
                             Page.Settings -> {
                                 val radarbotInstalled = remember(apps, page) { findInstalledRadarbotPackage(this@MainActivity) != null }
                                 SettingsSheet(
-                                    accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraSource, prefs.radarbotAutoStart, radarbotInstalled, RadarbotState.running, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
+                                    accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraSource, prefs.radarbotAutoStart, radarbotInstalled, RadarbotState.running, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.customCount, model.speedCameras.osmCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
                                     SettingsActions(
                                         openGarage = { page = Page.Garage },
                                         setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMapViewMode = prefs::chooseMapViewMode, setRouteStyle = prefs::chooseRouteStyle, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog,
@@ -362,6 +368,14 @@ class MainActivity : ComponentActivity() {
                                         testCameraAlert = {
                                             model.speedCameras.triggerTestAlert(prefs.cameraSoundMode)
                                             page = Page.Home
+                                        },
+                                        importCameraFile = {
+                                            runCatching { pickCameraFile.launch(arrayOf("*/*")) }
+                                                .onFailure { message(R.string.not_found) }
+                                        },
+                                        clearCustomCameras = {
+                                            model.speedCameras.clearCustomCameras()
+                                            message(R.string.camera_cleared_toast)
                                         },
                                         setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
                                         setAutoUpdate = { on ->
@@ -655,5 +669,92 @@ class MainActivity : ComponentActivity() {
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")),
             Intent(Settings.ACTION_SETTINGS),
         )
+    }
+
+    /** Pins a speed/red-light camera at the car's current GPS position (1-tap instant or long-press detail picker). */
+    private fun pinSpeedCameraHere(askDetails: Boolean) {
+        val loc = drive.location
+        if (loc == null) {
+            message(R.string.camera_pin_no_gps)
+            return
+        }
+        val road = drive.place?.short
+        if (!askDetails) {
+            if (model.speedCameras.pinCameraHere(loc, CameraKind.SPEED, null, road)) {
+                Toast.makeText(
+                    this,
+                    getString(R.string.camera_pinned_toast, model.speedCameras.customCount),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            return
+        }
+        val options = arrayOf(
+            getString(R.string.camera_pin_opt_speed, 60),
+            getString(R.string.camera_pin_opt_speed, 80),
+            getString(R.string.camera_pin_opt_speed, 90),
+            getString(R.string.camera_pin_opt_speed, 100),
+            getString(R.string.camera_pin_opt_speed, 120),
+            getString(R.string.camera_type_redlight),
+        )
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.camera_pin_dialog_title)
+            .setItems(options) { _, which ->
+                val (kind, limit) = when (which) {
+                    0 -> CameraKind.SPEED to 60
+                    1 -> CameraKind.SPEED to 80
+                    2 -> CameraKind.SPEED to 90
+                    3 -> CameraKind.SPEED to 100
+                    4 -> CameraKind.SPEED to 120
+                    else -> CameraKind.RED_LIGHT to null
+                }
+                if (model.speedCameras.pinCameraHere(loc, kind, limit, road)) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.camera_pinned_toast, model.speedCameras.customCount),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Reads a user-selected `.csv`, `.gpx`, or iGO `SpeedCam.txt` file safely and imports its speed cameras offline. */
+    private fun importCameraFileUri(uri: Uri) {
+        Toast.makeText(this, R.string.camera_importing_toast, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val rawText = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        val maxBytes = 10 * 1024 * 1024 // 10 MB safety cap for low-RAM head units
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(16_384)
+                        var total = 0
+                        while (total < maxBytes) {
+                            val n = stream.read(chunk, 0, minOf(chunk.size, maxBytes - total))
+                            if (n <= 0) break
+                            buf.write(chunk, 0, n)
+                            total += n
+                        }
+                        buf.toString("UTF-8")
+                    }
+                }.getOrNull()
+            }
+            if (rawText.isNullOrBlank()) {
+                message(R.string.camera_import_empty_toast)
+                return@launch
+            }
+            val added = model.speedCameras.importCamerasFromText(rawText)
+            if (added > 0) {
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.camera_imported_toast, added, model.speedCameras.customCount),
+                    Toast.LENGTH_LONG,
+                ).show()
+            } else {
+                message(R.string.camera_import_empty_toast)
+            }
+        }
     }
 }

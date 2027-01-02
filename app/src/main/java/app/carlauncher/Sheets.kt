@@ -73,6 +73,8 @@ class SettingsActions(
     val setCameraAlertDist: (Int) -> Unit,
     val setCameraSoundMode: (CameraSoundMode) -> Unit,
     val testCameraAlert: () -> Unit,
+    val importCameraFile: () -> Unit,
+    val clearCustomCameras: () -> Unit,
     val setLanguage: (String) -> Unit,
     val setHideBar: (Boolean) -> Unit,
     val setKeepRoute: (Boolean) -> Unit,
@@ -89,7 +91,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraSource: CameraSource, radarbotAutoStart: Boolean, radarbotInstalled: Boolean, radarbotRunning: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraSource: CameraSource, radarbotAutoStart: Boolean, radarbotInstalled: Boolean, radarbotRunning: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, customCameraCount: Int, osmCameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
         val carThumb = rememberPaintedCar(carModel.rearRes, carModel.rearMaskRes, carPaint)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
@@ -267,10 +269,17 @@ fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeM
                     val dbStatus = if (cameraLoading) {
                         stringResource(R.string.camera_loading)
                     } else {
-                        stringResource(R.string.camera_loaded_count, cameraCount)
+                        stringResource(R.string.camera_loaded_breakdown, cameraCount, customCameraCount, osmCameraCount)
                     }
                     Txt(dbStatus, 26, Dim)
                 }
+                Line(R.string.camera_import_row) {
+                    Pill(stringResource(R.string.camera_import_btn), accent.color, accent.on, onClick = act.importCameraFile)
+                    if (customCameraCount > 0) {
+                        Pill(stringResource(R.string.camera_clear_btn, customCameraCount), onClick = act.clearCustomCameras)
+                    }
+                }
+                Txt(stringResource(R.string.camera_import_tip), 24, Dim, Modifier.padding(start = 12.dp))
             } else if (cameraSource == CameraSource.RADARBOT) {
                 Line(R.string.radarbot_auto_start) {
                     listOf(true to R.string.auto_update_on, false to R.string.auto_update_off).forEach { (on, name) ->

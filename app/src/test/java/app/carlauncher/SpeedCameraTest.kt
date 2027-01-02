@@ -133,10 +133,15 @@ class SpeedCameraTest {
         assertEquals(CameraSource.OFF, CameraSource.fromId("off"))
         assertEquals(CameraSource.BUILT_IN, CameraSource.fromId(null))
 
-        // Idle background service notifications must NOT trigger an alert banner
+        // Idle background & "Go Premium!" upsell notifications must NOT trigger an alert banner
         assertNull(parseRadarbotNotification(listOf("Radarbot", "Running in background")))
         assertNull(parseRadarbotNotification(listOf("Radarbot", "ทำงานอยู่เบื้องหลัง", "แตะเพื่อเปิด")))
         assertNull(parseRadarbotNotification(listOf("Radarbot", "Searching for GPS")))
+        assertNull(
+            parseRadarbotNotification(
+                listOf("Go Premium!", "View speed camera warnings while Radarbot is running in the background"),
+            ),
+        )
 
         // Thai speed camera notification from Radarbot
         val thaiAlert = parseRadarbotNotification(listOf("Radarbot", "กล้องจับความเร็วคงที่", "450 ม. · 90 กม./ชม."))
@@ -156,5 +161,64 @@ class SpeedCameraTest {
         assertEquals(300.0, redLight.distanceMeters!!, 0.1)
         assertEquals(60, redLight.speedLimitKmh)
         assertFalse(redLight.toCameraAlert(currentKmh = 55).overspeed)
+    }
+
+    @Test
+    fun parsesIgoCsvAndGpxCameraFilesAndMergesOverOsm() {
+        // 1) iGO SpeedCam.txt (X=lon, Y=lat, TYPE, SPEED, DIRTYPE, DIRECTION)
+        val igo = """
+            X,Y,TYPE,SPEED,DIRTYPE,DIRECTION
+            101.76230,17.28560,1,90,1,180
+            100.56120,13.73670,3,60,0,0
+        """.trimIndent()
+        val igoCams = parseSpeedCameraFile(igo)
+        assertEquals(2, igoCams.size)
+        assertEquals(17.2856, igoCams[0].lat, 0.0001)
+        assertEquals(101.7623, igoCams[0].lon, 0.0001)
+        assertEquals(CameraKind.SPEED, igoCams[0].kind)
+        assertEquals(90, igoCams[0].maxSpeedKmh)
+        assertEquals(180.0, igoCams[0].directionDeg!!, 0.1)
+        assertEquals(CameraKind.RED_LIGHT, igoCams[1].kind)
+        assertEquals(60, igoCams[1].maxSpeedKmh)
+
+        // 2) Garmin POI .csv (lon, lat, description with @speed) & generic lat,lon,speed,name
+        val csv = """
+            101.7250,17.4860,"Speedcam Highway 201@90"
+            18.1445,100.1403,80,"กล้องฝ่าไฟแดง แยกเด่นชัย"
+        """.trimIndent()
+        val csvCams = parseSpeedCameraFile(csv)
+        assertEquals(2, csvCams.size)
+        assertEquals(17.4860, csvCams[0].lat, 0.0001)
+        assertEquals(90, csvCams[0].maxSpeedKmh)
+        assertEquals(18.1445, csvCams[1].lat, 0.0001)
+        assertEquals(100.1403, csvCams[1].lon, 0.0001)
+        assertEquals(80, csvCams[1].maxSpeedKmh)
+        assertEquals(CameraKind.RED_LIGHT, csvCams[1].kind)
+
+        // 3) Standard GPX waypoints
+        val gpx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1">
+              <wpt lat="17.3012" lon="101.7711">
+                <name>กล้องทางหลวง 201 90 กม./ชม.</name>
+              </wpt>
+              <wpt lat="17.3500" lon="101.7800">
+                <name>Red Light Camera 60 km/h</name>
+              </wpt>
+            </gpx>
+        """.trimIndent()
+        val gpxCams = parseSpeedCameraFile(gpx)
+        assertEquals(2, gpxCams.size)
+        assertEquals(CameraKind.SPEED, gpxCams[0].kind)
+        assertEquals(90, gpxCams[0].maxSpeedKmh)
+        assertEquals(CameraKind.RED_LIGHT, gpxCams[1].kind)
+        assertEquals(60, gpxCams[1].maxSpeedKmh)
+
+        // 4) Merging custom/imported over OSM deduplicates points within 35m and keeps custom first
+        val osmDup = SpeedCamera(999L, 17.28561, 101.76231, CameraKind.SPEED, null, null, null)
+        val osmFar = SpeedCamera(1000L, 17.40000, 101.80000, CameraKind.SPEED, 100, null, null)
+        val merged = mergeCameraDatabases(igoCams, listOf(osmDup, osmFar))
+        assertEquals(3, merged.size)
+        assertEquals(90, merged.first().maxSpeedKmh)
     }
 }

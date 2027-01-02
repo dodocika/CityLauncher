@@ -168,6 +168,12 @@ private val RADARBOT_ALERT_KEYWORDS = listOf(
     "radar", "camera", "police", "checkpoint", "tunnel", "danger", "hazard", "speed trap", "section",
 )
 
+private val RADARBOT_PROMO_HINTS = listOf(
+    "go premium", "upgrade to premium", "get premium", "radarbot pro", "radarbot gold",
+    "subscribe", "subscription", "unlock all", "free trial",
+    "อัปเกรด", "สมัครพรีเมียม", "พรีเมียม", "ทดลองใช้ฟรี",
+)
+
 private val RADARBOT_REDLIGHT_KEYWORDS = listOf(
     "ฝ่าไฟแดง", "ไฟแดง", "red light", "red-light", "traffic light", "traffic signal",
 )
@@ -187,7 +193,7 @@ fun parseRadarbotSpeedLimit(text: String): Int? {
 
 /**
  * Parses text lines from a Radarbot notification into a live [RadarbotAlert], returning null
- * for idle background-service notifications or unrelated promotional/status messages.
+ * for idle background-service notifications, "Go Premium!" upsells, or unrelated status messages.
  */
 fun parseRadarbotNotification(lines: List<String>, openIntent: PendingIntent? = null): RadarbotAlert? {
     val cleaned = lines
@@ -199,6 +205,8 @@ fun parseRadarbotNotification(lines: List<String>, openIntent: PendingIntent? = 
 
     val joined = cleaned.joinToString(" ")
     val lower = joined.lowercase(Locale.US)
+    if (RADARBOT_PROMO_HINTS.any { it in lower }) return null
+
     val hasAlertKeyword = RADARBOT_ALERT_KEYWORDS.any { it in lower }
     val distMeters = extractTurnDistanceMeters(*cleaned.toTypedArray())
     val limitKmh = parseRadarbotSpeedLimit(joined)
@@ -225,10 +233,248 @@ fun parseRadarbotNotification(lines: List<String>, openIntent: PendingIntent? = 
     )
 }
 
-/** Reads a live Radarbot StatusBarNotification into a [RadarbotAlert] (null if idle status). */
+/** Reads a live Radarbot StatusBarNotification into a [RadarbotAlert] (null if idle/promo status). */
 fun extractRadarbotNotification(context: Context, sbn: StatusBarNotification): RadarbotAlert? {
     val (texts, _) = extractNotificationTextsAndBitmap(context, sbn)
     return parseRadarbotNotification(texts, sbn.notification.contentIntent)
+}
+
+/**
+ * Parses speed-camera files commonly shared in Thailand:
+ * - iGO / Primo `SpeedCam.txt` (`X,Y,TYPE,SPEED,DIRTYPE,DIRECTION`)
+ * - Garmin POI `.csv` (`lon,lat,"Speedcam@90"` or `lat,lon,speed,name`)
+ * - Standard `.gpx` waypoints (`<wpt lat="..." lon="...">`)
+ */
+fun parseSpeedCameraFile(rawText: String): List<SpeedCamera> {
+    val trimmed = rawText.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    val parsed = if ("<wpt" in trimmed.lowercase(Locale.US)) {
+        parseGpxCameras(trimmed)
+    } else {
+        parseCsvOrIgoCameras(trimmed)
+    }
+    return deduplicateCameras(parsed, minSepMeters = 20.0)
+}
+
+private fun parseGpxCameras(xml: String): List<SpeedCamera> {
+    val out = ArrayList<SpeedCamera>()
+    val wptRegex = Regex(
+        """<wpt\b([^>]*)>(.*?)</wpt>|<wpt\b([^>]*)/?>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    val latRegex = Regex("""\blat\s*=\s*["'](-?\d+(?:\.\d+)?)["']""", RegexOption.IGNORE_CASE)
+    val lonRegex = Regex("""\blon\s*=\s*["'](-?\d+(?:\.\d+)?)["']""", RegexOption.IGNORE_CASE)
+    fun tagText(body: String, tag: String): String? =
+        Regex("""<$tag\b[^>]*>(.*?)</$tag>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(body)?.groupValues?.getOrNull(1)
+            ?.replace(Regex("<!\\[CDATA\\[(.*?)]]>"), "$1")
+            ?.replace(Regex("<[^>]+>"), " ")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    for (m in wptRegex.findAll(xml)) {
+        val attrs = m.groupValues[1].ifEmpty { m.groupValues[3] }
+        val body = m.groupValues[2]
+        val lat = latRegex.find(attrs)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: continue
+        val lon = lonRegex.find(attrs)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: continue
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) continue
+
+        val name = tagText(body, "name")
+        val desc = tagText(body, "desc") ?: tagText(body, "cmt")
+        val joined = listOfNotNull(name, desc).joinToString(" ")
+        val lower = joined.lowercase(Locale.US)
+        val kind = if (RADARBOT_REDLIGHT_KEYWORDS.any { it in lower }) CameraKind.RED_LIGHT else CameraKind.SPEED
+        val speed = parseCameraSpeedFromText(joined) ?: tagText(body, "maxspeed")?.let(::parseOsmMaxSpeedKmh)
+        val label = name?.take(48) ?: desc?.take(48)
+        out += SpeedCamera(
+            id = customCameraId(lat, lon),
+            lat = lat,
+            lon = lon,
+            kind = kind,
+            maxSpeedKmh = speed,
+            directionDeg = null,
+            roadName = label,
+        )
+    }
+    return out
+}
+
+private fun parseCsvOrIgoCameras(text: String): List<SpeedCamera> {
+    val out = ArrayList<SpeedCamera>()
+    var headerLatIdx: Int? = null
+    var headerLonIdx: Int? = null
+    var headerTypeIdx: Int? = null
+    var headerSpeedIdx: Int? = null
+    var headerDirIdx: Int? = null
+    var headerNameIdx: Int? = null
+    var isIgoHeader = false
+
+    for (rawLine in text.lineSequence()) {
+        val line = rawLine.trim().removePrefix("\uFEFF")
+        if (line.isEmpty() || line.startsWith("#") || line.startsWith(";")) continue
+        val cols = splitCsvRow(line)
+        if (cols.size < 2) continue
+
+        // Detect header row (iGO X,Y,TYPE,SPEED,DIRTYPE,DIRECTION or generic lat,lon,...)
+        val c0 = cols[0].lowercase(Locale.US)
+        val c1 = cols[1].lowercase(Locale.US)
+        if (cols[0].toDoubleOrNull() == null || cols[1].toDoubleOrNull() == null) {
+            if (c0 == "x" && c1 == "y") {
+                isIgoHeader = true
+                headerLonIdx = 0
+                headerLatIdx = 1
+                headerTypeIdx = cols.indexOfFirst { it.equals("type", true) }.takeIf { it >= 0 } ?: 2
+                headerSpeedIdx = cols.indexOfFirst { it.equals("speed", true) }.takeIf { it >= 0 } ?: 3
+                headerDirIdx = cols.indexOfFirst { it.equals("direction", true) }.takeIf { it >= 0 } ?: 5
+            } else {
+                cols.forEachIndexed { i, col ->
+                    val lc = col.trim().lowercase(Locale.US)
+                    when {
+                        lc in setOf("lat", "latitude", "y") -> headerLatIdx = i
+                        lc in setOf("lon", "lng", "long", "longitude", "x") -> headerLonIdx = i
+                        lc in setOf("type", "kind", "category") -> headerTypeIdx = i
+                        lc in setOf("speed", "maxspeed", "limit", "speed_limit") -> headerSpeedIdx = i
+                        lc in setOf("dir", "direction", "bearing", "heading") -> headerDirIdx = i
+                        lc in setOf("name", "road", "label", "desc", "description", "title") -> headerNameIdx = i
+                    }
+                }
+            }
+            continue
+        }
+
+        val firstNum = cols[0].toDoubleOrNull() ?: continue
+        val secondNum = cols[1].toDoubleOrNull() ?: continue
+
+        val lat: Double
+        val lon: Double
+        if (headerLatIdx != null && headerLonIdx != null) {
+            lat = cols.getOrNull(headerLatIdx!!)?.toDoubleOrNull() ?: continue
+            lon = cols.getOrNull(headerLonIdx!!)?.toDoubleOrNull() ?: continue
+        } else {
+            // Heuristic: Thailand/Asia & Garmin/iGO standard puts lon (~97..106) first and lat (~5..21) second
+            val looksLonLat = (abs(firstNum) > 45.0 && abs(secondNum) <= 45.0) ||
+                (cols.size >= 4 && cols[2].toIntOrNull() in 1..15 && cols[3].toIntOrNull() in 0..160 && abs(firstNum) > abs(secondNum))
+            if (looksLonLat) {
+                lon = firstNum
+                lat = secondNum
+            } else {
+                lat = firstNum
+                lon = secondNum
+            }
+        }
+        if (lat !in -90.0..90.0 || lon !in -180.0..180.0 || (lat == 0.0 && lon == 0.0)) continue
+
+        val isIgoRow = isIgoHeader || (headerLatIdx == null && cols.size >= 4 && cols[2].toIntOrNull() in 1..15 && cols[3].toIntOrNull() != null)
+        val rawType = cols.getOrNull(headerTypeIdx ?: if (isIgoRow) 2 else -1)?.trim().orEmpty()
+        val rawSpeed = cols.getOrNull(headerSpeedIdx ?: if (isIgoRow) 3 else -1)?.trim()
+        val rawDir = cols.getOrNull(headerDirIdx ?: if (isIgoRow) 5 else -1)?.trim()
+        val extraTexts = if (headerNameIdx != null) {
+            listOfNotNull(cols.getOrNull(headerNameIdx!!))
+        } else if (!isIgoRow && cols.size > 2) {
+            cols.drop(2)
+        } else {
+            emptyList()
+        }
+        val extraJoined = extraTexts.joinToString(" ").trim()
+        val lowerAll = "$rawType $extraJoined".lowercase(Locale.US)
+
+        val igoTypeInt = rawType.toIntOrNull()
+        val kind = when {
+            igoTypeInt == 2 || igoTypeInt == 3 -> CameraKind.RED_LIGHT
+            RADARBOT_REDLIGHT_KEYWORDS.any { it in lowerAll } -> CameraKind.RED_LIGHT
+            else -> CameraKind.SPEED
+        }
+        val speed = parseOsmMaxSpeedKmh(rawSpeed)
+            ?: parseCameraSpeedFromText(extraJoined)
+            ?: extraTexts.firstNotNullOfOrNull { it.trim().toIntOrNull()?.takeIf { v -> v in 20..160 } }
+        val dir = parseOsmDirectionDeg(rawDir)
+        val roadName = extraTexts
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() && it.toIntOrNull() == null }
+            ?.take(48)
+
+        out += SpeedCamera(
+            id = customCameraId(lat, lon),
+            lat = lat,
+            lon = lon,
+            kind = kind,
+            maxSpeedKmh = speed,
+            directionDeg = dir,
+            roadName = roadName,
+        )
+    }
+    return out
+}
+
+private fun splitCsvRow(line: String): List<String> {
+    val out = ArrayList<String>()
+    val cur = StringBuilder()
+    var inQuotes = false
+    for (ch in line) {
+        when {
+            ch == '"' -> inQuotes = !inQuotes
+            ch == ',' && !inQuotes -> {
+                out += cur.toString().trim()
+                cur.setLength(0)
+            }
+            else -> cur.append(ch)
+        }
+    }
+    out += cur.toString().trim()
+    return out
+}
+
+/** Extracts speed limit from Garmin `@90`, `90 km/h`, `90 กม./ชม.`, or `Speed 80` labels. */
+private fun parseCameraSpeedFromText(text: String): Int? {
+    if (text.isBlank()) return null
+    Regex("""@\s*(\d{2,3})\b""").find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 20..160 }?.let { return it }
+    parseRadarbotSpeedLimit(text)?.let { return it }
+    return null
+}
+
+/** Deterministic negative ID for user-pinned / imported cameras so they never collide with positive OSM IDs. */
+internal fun customCameraId(lat: Double, lon: Double): Long {
+    val latE5 = (lat * 100_000.0).roundToInt().toLong()
+    val lonE5 = (lon * 100_000.0).roundToInt().toLong()
+    val mixed = ((latE5 + 9_000_000L) * 40_000_000L) + (lonE5 + 18_000_000L)
+    return -(mixed.coerceAtLeast(1L) + 10_000L)
+}
+
+/** Deduplicates cameras within [minSepMeters], keeping earlier entries first (custom/imported beat OSM). */
+internal fun deduplicateCameras(list: List<SpeedCamera>, minSepMeters: Double = 30.0): List<SpeedCamera> {
+    if (list.size <= 1) return list
+    val out = ArrayList<SpeedCamera>(list.size)
+    // Grid bucket (~110m cells) keeps deduplication fast even for 5,000+ imported Thailand cameras
+    val grid = HashMap<Long, MutableList<SpeedCamera>>()
+    fun bucketKey(bx: Int, by: Int): Long = (bx.toLong() shl 32) or (by.toLong() and 0xFFFF_FFFFL)
+    for (cam in list) {
+        val bx = (cam.lat * 1000.0).toInt()
+        val by = (cam.lon * 1000.0).toInt()
+        var dup = false
+        outer@ for (dx in -1..1) {
+            for (dy in -1..1) {
+                val cell = grid[bucketKey(bx + dx, by + dy)] ?: continue
+                for (existing in cell) {
+                    if (cameraDistMeters(cam.lat, cam.lon, existing.lat, existing.lon) < minSepMeters) {
+                        dup = true
+                        break@outer
+                    }
+                }
+            }
+        }
+        if (!dup) {
+            out += cam
+            grid.getOrPut(bucketKey(bx, by)) { ArrayList(2) }.add(cam)
+        }
+    }
+    return out
+}
+
+/** Merges custom/imported cameras (highest priority) with nearby OSM cameras without near-duplicates. */
+internal fun mergeCameraDatabases(custom: List<SpeedCamera>, osm: List<SpeedCamera>): List<SpeedCamera> {
+    if (custom.isEmpty()) return osm
+    if (osm.isEmpty()) return custom
+    return deduplicateCameras(custom + osm, minSepMeters = 35.0)
 }
 
 private const val CAMERA_FETCH_RADIUS_M = 40_000
@@ -710,7 +956,7 @@ private class CameraAudioPlayer(context: Context) {
     }
 }
 
-/** Reactive controller managing camera database loading, disk caching, real-time alerts, and test preview. */
+/** Reactive controller managing custom/imported offline cameras, OSM cache, real-time alerts, and test preview. */
 class SpeedCameraController(private val appContext: Context) {
     var cameras by mutableStateOf<List<SpeedCamera>>(emptyList())
         private set
@@ -720,6 +966,13 @@ class SpeedCameraController(private val appContext: Context) {
         private set
     var loadedCount by mutableIntStateOf(0)
         private set
+    var customCount by mutableIntStateOf(0)
+        private set
+    var osmCount by mutableIntStateOf(0)
+        private set
+
+    private var customCameras: List<SpeedCamera> = emptyList()
+    private var osmCameras: List<SpeedCamera> = emptyList()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audio = CameraAudioPlayer(appContext)
@@ -732,7 +985,18 @@ class SpeedCameraController(private val appContext: Context) {
     private val lastUrgentBeepMs = HashMap<Long, Long>()
 
     init {
-        scope.launch { loadCache() }
+        scope.launch {
+            loadCustomCameras()
+            loadCache()
+        }
+    }
+
+    private fun rebuildMerged() {
+        val merged = mergeCameraDatabases(customCameras, osmCameras)
+        cameras = merged
+        customCount = customCameras.size
+        osmCount = osmCameras.size
+        loadedCount = merged.size
     }
 
     fun close() {
@@ -744,6 +1008,58 @@ class SpeedCameraController(private val appContext: Context) {
         if (activeAlert?.isPreview == true) {
             previewJob?.cancel()
             activeAlert = null
+        }
+    }
+
+    /** Pins a speed or red-light camera at [location] immediately and persists it offline. */
+    fun pinCameraHere(
+        location: Location?,
+        kind: CameraKind = CameraKind.SPEED,
+        maxSpeedKmh: Int? = null,
+        roadName: String? = null,
+    ): Boolean {
+        val loc = location ?: return false
+        val id = customCameraId(loc.latitude, loc.longitude)
+        val dir = if (loc.hasBearing() && loc.speed > 1.5f) loc.bearing.toDouble() else null
+        val entry = SpeedCamera(
+            id = id,
+            lat = loc.latitude,
+            lon = loc.longitude,
+            kind = kind,
+            maxSpeedKmh = maxSpeedKmh,
+            directionDeg = dir,
+            roadName = roadName?.takeIf { it.isNotBlank() },
+        )
+        // Put the newest pin first so it overrides any previous entry within 20m at the same spot
+        customCameras = deduplicateCameras(listOf(entry) + customCameras, minSepMeters = 20.0)
+        // Do not blast an alert for the camera the driver just pinned right now
+        lastAlertedMs[id] = System.currentTimeMillis()
+        rebuildMerged()
+        val snapshot = customCameras
+        scope.launch { saveCustomCameras(snapshot) }
+        return true
+    }
+
+    /** Imports cameras from `.csv`, `.gpx`, or iGO `SpeedCam.txt` text; returns count of newly added points. */
+    suspend fun importCamerasFromText(rawText: String): Int {
+        val parsed = withContext(Dispatchers.Default) { parseSpeedCameraFile(rawText) }
+        if (parsed.isEmpty()) return 0
+        val before = customCameras.size
+        val mergedCustom = withContext(Dispatchers.Default) {
+            deduplicateCameras(customCameras + parsed, minSepMeters = 25.0)
+        }
+        customCameras = mergedCustom
+        rebuildMerged()
+        saveCustomCameras(mergedCustom)
+        return (mergedCustom.size - before).coerceAtLeast(if (parsed.isNotEmpty() && before == 0) mergedCustom.size else 0)
+    }
+
+    /** Clears all user-pinned and imported cameras while keeping live OSM cameras intact. */
+    fun clearCustomCameras() {
+        customCameras = emptyList()
+        rebuildMerged()
+        scope.launch(Dispatchers.IO) {
+            runCatching { File(appContext.filesDir, CUSTOM_CAMERA_FILE).delete() }
         }
     }
 
@@ -781,7 +1097,7 @@ class SpeedCameraController(private val appContext: Context) {
         }
         if (location == null) return
 
-        // Refresh local 40 km camera cache when moved > 18 km or cache expired
+        // Refresh local 40 km OSM camera cache when moved > 18 km or cache expired
         val now = System.currentTimeMillis()
         val movedFar = lastFetchLat == null || lastFetchLon == null ||
             cameraDistMeters(lastFetchLat!!, lastFetchLon!!, location.latitude, location.longitude) > CAMERA_REFETCH_MOVE_M
@@ -792,11 +1108,11 @@ class SpeedCameraController(private val appContext: Context) {
                 val fresh = fetchNearbyCameras(location.latitude, location.longitude)
                 loading = false
                 if (fresh != null) {
-                    cameras = fresh
-                    loadedCount = fresh.size
+                    osmCameras = fresh
                     lastFetchLat = location.latitude
                     lastFetchLon = location.longitude
                     lastFetchMs = System.currentTimeMillis()
+                    rebuildMerged()
                     saveCache(location.latitude, location.longitude, lastFetchMs, fresh)
                 }
             }
@@ -832,6 +1148,64 @@ class SpeedCameraController(private val appContext: Context) {
         }
     }
 
+    private fun parseCameraItemsJson(arr: JSONArray): List<SpeedCamera> {
+        val list = ArrayList<SpeedCamera>(arr.length())
+        for (i in 0 until arr.length()) {
+            val c = arr.optJSONObject(i) ?: continue
+            list += SpeedCamera(
+                id = c.optLong("id", 0L),
+                lat = c.optDouble("lat"),
+                lon = c.optDouble("lon"),
+                kind = if (c.optString("kind") == "RED_LIGHT") CameraKind.RED_LIGHT else CameraKind.SPEED,
+                maxSpeedKmh = if (c.has("max") && !c.isNull("max")) c.optInt("max") else null,
+                directionDeg = if (c.has("dir") && !c.isNull("dir")) c.optDouble("dir") else null,
+                roadName = c.optString("road").takeIf { it.isNotBlank() },
+            )
+        }
+        return list
+    }
+
+    private fun serializeCameraItemsJson(list: List<SpeedCamera>): JSONArray {
+        val arr = JSONArray()
+        for (c in list) {
+            arr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("lat", c.lat)
+                    put("lon", c.lon)
+                    put("kind", c.kind.name)
+                    c.maxSpeedKmh?.let { put("max", it) }
+                    c.directionDeg?.let { put("dir", it) }
+                    c.roadName?.let { put("road", it) }
+                },
+            )
+        }
+        return arr
+    }
+
+    private suspend fun loadCustomCameras() = withContext(Dispatchers.IO) {
+        runCatching {
+            val f = File(appContext.filesDir, CUSTOM_CAMERA_FILE)
+            if (!f.exists()) return@runCatching
+            val obj = JSONObject(f.readText())
+            val arr = obj.optJSONArray("items") ?: return@runCatching
+            val list = parseCameraItemsJson(arr)
+            withContext(Dispatchers.Main) {
+                customCameras = list
+                rebuildMerged()
+            }
+        }
+    }
+
+    private suspend fun saveCustomCameras(list: List<SpeedCamera>) = withContext(Dispatchers.IO) {
+        runCatching {
+            val root = JSONObject().apply {
+                put("items", serializeCameraItemsJson(list))
+            }
+            File(appContext.filesDir, CUSTOM_CAMERA_FILE).writeText(root.toString())
+        }
+    }
+
     private suspend fun loadCache() = withContext(Dispatchers.IO) {
         runCatching {
             val f = File(appContext.filesDir, CAMERA_CACHE_FILE)
@@ -841,54 +1215,32 @@ class SpeedCameraController(private val appContext: Context) {
             val lon = obj.optDouble("lon", Double.NaN)
             val ts = obj.optLong("ts", 0L)
             val arr = obj.optJSONArray("items") ?: return@runCatching
-            val list = ArrayList<SpeedCamera>(arr.length())
-            for (i in 0 until arr.length()) {
-                val c = arr.optJSONObject(i) ?: continue
-                list += SpeedCamera(
-                    id = c.optLong("id", 0L),
-                    lat = c.optDouble("lat"),
-                    lon = c.optDouble("lon"),
-                    kind = if (c.optString("kind") == "RED_LIGHT") CameraKind.RED_LIGHT else CameraKind.SPEED,
-                    maxSpeedKmh = if (c.has("max") && !c.isNull("max")) c.optInt("max") else null,
-                    directionDeg = if (c.has("dir") && !c.isNull("dir")) c.optDouble("dir") else null,
-                    roadName = c.optString("road").takeIf { it.isNotBlank() },
-                )
-            }
+            val list = parseCameraItemsJson(arr)
             withContext(Dispatchers.Main) {
-                cameras = list
-                loadedCount = list.size
+                osmCameras = list
                 if (!lat.isNaN() && !lon.isNaN()) {
                     lastFetchLat = lat
                     lastFetchLon = lon
                     lastFetchMs = ts
                 }
+                rebuildMerged()
             }
         }
     }
 
     private suspend fun saveCache(lat: Double, lon: Double, ts: Long, list: List<SpeedCamera>) = withContext(Dispatchers.IO) {
         runCatching {
-            val arr = JSONArray()
-            for (c in list) {
-                arr.put(
-                    JSONObject().apply {
-                        put("id", c.id)
-                        put("lat", c.lat)
-                        put("lon", c.lon)
-                        put("kind", c.kind.name)
-                        c.maxSpeedKmh?.let { put("max", it) }
-                        c.directionDeg?.let { put("dir", it) }
-                        c.roadName?.let { put("road", it) }
-                    },
-                )
-            }
             val root = JSONObject().apply {
                 put("lat", lat)
                 put("lon", lon)
                 put("ts", ts)
-                put("items", arr)
+                put("items", serializeCameraItemsJson(list))
             }
             File(appContext.filesDir, CAMERA_CACHE_FILE).writeText(root.toString())
         }
+    }
+
+    private companion object {
+        const val CUSTOM_CAMERA_FILE = "custom_speed_cameras.json"
     }
 }
