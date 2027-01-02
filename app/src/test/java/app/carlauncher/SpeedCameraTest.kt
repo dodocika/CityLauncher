@@ -125,4 +125,36 @@ class SpeedCameraTest {
         assertTrue(kotlin.math.abs(normal.first().toInt()) < 500)
         assertTrue(kotlin.math.abs(normal.last().toInt()) < 500)
     }
+
+    @Test
+    fun parsesRadarbotNotificationsAndIgnoresIdleStatus() {
+        assertEquals(CameraSource.BUILT_IN, CameraSource.fromId("builtin"))
+        assertEquals(CameraSource.RADARBOT, CameraSource.fromId("radarbot"))
+        assertEquals(CameraSource.OFF, CameraSource.fromId("off"))
+        assertEquals(CameraSource.BUILT_IN, CameraSource.fromId(null))
+
+        // Idle background service notifications must NOT trigger an alert banner
+        assertNull(parseRadarbotNotification(listOf("Radarbot", "Running in background")))
+        assertNull(parseRadarbotNotification(listOf("Radarbot", "ทำงานอยู่เบื้องหลัง", "แตะเพื่อเปิด")))
+        assertNull(parseRadarbotNotification(listOf("Radarbot", "Searching for GPS")))
+
+        // Thai speed camera notification from Radarbot
+        val thaiAlert = parseRadarbotNotification(listOf("Radarbot", "กล้องจับความเร็วคงที่", "450 ม. · 90 กม./ชม."))
+        assertNotNull(thaiAlert)
+        assertEquals(CameraKind.SPEED, thaiAlert!!.kind)
+        assertEquals(450.0, thaiAlert.distanceMeters!!, 0.1)
+        assertEquals(90, thaiAlert.speedLimitKmh)
+        val banner = thaiAlert.toCameraAlert(currentKmh = 105)
+        assertTrue(banner.overspeed)
+        assertEquals("Radarbot", banner.sourceLabel)
+        assertEquals("กล้องจับความเร็วคงที่", banner.customTitle)
+
+        // English red-light camera notification
+        val redLight = parseRadarbotNotification(listOf("Radarbot Free", "Red light camera", "300 m · Limit 60"))
+        assertNotNull(redLight)
+        assertEquals(CameraKind.RED_LIGHT, redLight!!.kind)
+        assertEquals(300.0, redLight.distanceMeters!!, 0.1)
+        assertEquals(60, redLight.speedLimitKmh)
+        assertFalse(redLight.toCameraAlert(currentKmh = 55).overspeed)
+    }
 }

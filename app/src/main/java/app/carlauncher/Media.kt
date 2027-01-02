@@ -19,28 +19,44 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationManagerCompat
 
-/** Reads active media sessions and live turn-by-turn guidance from Google Maps navigation notifications. */
+/** Reads active media sessions, Google Maps navigation guidance, and Radarbot alerts. */
 class MediaAccess : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         syncNav()
+        syncRadarbot()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null || sbn.packageName !in NAV_PACKAGES) return
-        val info = extractNavInfo(this, sbn)
-        if (info != null) NavState.update(info) else syncNav()
+        if (sbn == null) return
+        when (sbn.packageName) {
+            in NAV_PACKAGES -> {
+                val info = extractNavInfo(this, sbn)
+                if (info != null) NavState.update(info) else syncNav()
+            }
+            in RADARBOT_PACKAGES -> syncRadarbot()
+        }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        if (sbn == null || sbn.packageName !in NAV_PACKAGES) return
-        syncNav()
+        if (sbn == null) return
+        when (sbn.packageName) {
+            in NAV_PACKAGES -> syncNav()
+            in RADARBOT_PACKAGES -> syncRadarbot()
+        }
     }
 
     private fun syncNav() {
         val active = runCatching { activeNotifications }.getOrNull().orEmpty()
         val found = active.firstNotNullOfOrNull { extractNavInfo(this, it) }
         NavState.update(found)
+    }
+
+    private fun syncRadarbot() {
+        val active = runCatching { activeNotifications }.getOrNull().orEmpty()
+        val rbNotifs = active.filter { it.packageName in RADARBOT_PACKAGES }
+        val alert = rbNotifs.firstNotNullOfOrNull { extractRadarbotNotification(this, it) }
+        RadarbotState.update(running = rbNotifs.isNotEmpty(), alert = alert)
     }
 }
 

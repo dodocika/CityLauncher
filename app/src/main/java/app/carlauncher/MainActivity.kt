@@ -66,6 +66,7 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val speedCameras = SpeedCameraController(app)
     var page by mutableStateOf<Page>(Page.Home)
     var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
+    var radarbotAutoStarted = false
 
     override fun onCleared() {
         tomtomNav.close()
@@ -208,17 +209,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(drive.location, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode) {
+        LaunchedEffect(drive.location, prefs.cameraSource, prefs.cameraAlertDist, prefs.cameraSoundMode) {
             if (drive.location != null) drive.refreshPlace(prefs.language)
             model.tomtomNav.onLocation(drive.location, prefs.tomtomKey)
             val liveKmh = drive.location?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) }
             model.speedCameras.onLocation(
                 location = drive.location,
                 speedKmh = liveKmh,
-                enabled = prefs.cameraAlerts,
+                enabled = prefs.cameraSource == CameraSource.BUILT_IN,
                 alertDistMeters = prefs.cameraAlertDist,
                 soundMode = prefs.cameraSoundMode,
             )
+        }
+        LaunchedEffect(prefs.cameraSource, prefs.radarbotAutoStart) {
+            if (prefs.cameraSource == CameraSource.RADARBOT && prefs.radarbotAutoStart && !model.radarbotAutoStarted) {
+                model.radarbotAutoStarted = true
+                if (findInstalledRadarbotPackage(this@MainActivity) != null && !RadarbotState.running) {
+                    delay(1_200)
+                    openRadarbot(returnToHome = true)
+                }
+            }
         }
         LaunchedEffect(model.tomtomNav.statusMessage) {
             val msg = model.tomtomNav.statusMessage ?: return@LaunchedEffect
@@ -300,9 +310,10 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, onRight = prefs.mapLayout == MapLayout.RIGHT_RUDDER)) {
                         Home(
-                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, model.tomtomNav, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
+                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraSource, model.tomtomNav, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
                             HomeActions(
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
+                                openRadarbot = { openRadarbot(returnToHome = false) },
                                 searchDest = ::showDestinationDialog,
                                 stopTomTomNav = { model.tomtomNav.stop(); message(R.string.dest_stop_toast) },
                                 openPlayer = { openPlayer(apps) { openSlot(YT_MUSIC) } },
@@ -335,37 +346,43 @@ class MainActivity : ComponentActivity() {
                         when (val p = page) {
                             Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
                             is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
-                            Page.Settings -> SettingsSheet(
-                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
-                                SettingsActions(
-                                    openGarage = { page = Page.Garage },
-                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMapViewMode = prefs::chooseMapViewMode, setRouteStyle = prefs::chooseRouteStyle, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog,
-                                    setCameraAlerts = prefs::chooseCameraAlerts,
-                                    setCameraAlertDist = prefs::chooseCameraAlertDist,
-                                    setCameraSoundMode = prefs::chooseCameraSoundMode,
-                                    testCameraAlert = {
-                                        model.speedCameras.triggerTestAlert(prefs.cameraSoundMode)
-                                        page = Page.Home
-                                    },
-                                    setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
-                                    setAutoUpdate = { on ->
-                                        prefs.chooseAutoUpdate(on)
-                                        if (on && model.status.net != Net.NONE) {
-                                            scope.launch { model.updater.check(prefs, force = false, autoDownload = true) }
-                                        }
-                                    },
-                                    checkUpdate = {
-                                        scope.launch { model.updater.check(prefs, force = true, autoDownload = prefs.autoUpdate) }
-                                    },
-                                    downloadUpdate = { rel ->
-                                        scope.launch { model.updater.download(rel) }
-                                    },
-                                    installUpdate = ::installPendingUpdate,
-                                    allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
-                                    openItself = { tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS)) },
-                                    unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
-                                ),
-                            )
+                            Page.Settings -> {
+                                val radarbotInstalled = remember(apps, page) { findInstalledRadarbotPackage(this@MainActivity) != null }
+                                SettingsSheet(
+                                    accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraSource, prefs.radarbotAutoStart, radarbotInstalled, RadarbotState.running, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
+                                    SettingsActions(
+                                        openGarage = { page = Page.Garage },
+                                        setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMapViewMode = prefs::chooseMapViewMode, setRouteStyle = prefs::chooseRouteStyle, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog,
+                                        setCameraSource = prefs::chooseCameraSource,
+                                        setRadarbotAutoStart = prefs::chooseRadarbotAutoStart,
+                                        openRadarbot = { openRadarbot(returnToHome = false) },
+                                        openRadarbotOverlay = ::openRadarbotOverlaySettings,
+                                        setCameraAlertDist = prefs::chooseCameraAlertDist,
+                                        setCameraSoundMode = prefs::chooseCameraSoundMode,
+                                        testCameraAlert = {
+                                            model.speedCameras.triggerTestAlert(prefs.cameraSoundMode)
+                                            page = Page.Home
+                                        },
+                                        setLanguage = { prefs.language = it; recreate() }, setHideBar = prefs::chooseHideBar, setKeepRoute = prefs::chooseKeepRoute,
+                                        setAutoUpdate = { on ->
+                                            prefs.chooseAutoUpdate(on)
+                                            if (on && model.status.net != Net.NONE) {
+                                                scope.launch { model.updater.check(prefs, force = false, autoDownload = true) }
+                                            }
+                                        },
+                                        checkUpdate = {
+                                            scope.launch { model.updater.check(prefs, force = true, autoDownload = prefs.autoUpdate) }
+                                        },
+                                        downloadUpdate = { rel ->
+                                            scope.launch { model.updater.download(rel) }
+                                        },
+                                        installUpdate = ::installPendingUpdate,
+                                        allowLocation = ::requestLocation, allowMusic = ::requestMusic, setHome = ::useAsHome,
+                                        openItself = { tryStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION), Intent(Settings.ACTION_SETTINGS)) },
+                                        unitSettings = { slots[UNIT_SETTINGS.id]?.let { open(it) } ?: openAndroidSettings() }, close = ::goHome,
+                                    ),
+                                )
+                            }
                             Page.Garage -> MyCarSheet(
                                 model = prefs.carModel,
                                 paint = prefs.carPaint,
@@ -591,5 +608,52 @@ class MainActivity : ComponentActivity() {
         packageManager.setComponentEnabledSetting(homeAlias, state, PackageManager.DONT_KILL_APP)
         if (!on) isHome = false // turning on is only true once the user has picked us, see onResume
         if (on) tryStart(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+    }
+
+    /** Launches installed Radarbot (or Play Store if missing), optionally returning to CityLauncher for background mode. */
+    private fun openRadarbot(returnToHome: Boolean) {
+        val pkg = findInstalledRadarbotPackage(this)
+        if (pkg == null) {
+            message(R.string.radarbot_not_installed_toast)
+            tryStart(
+                Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.vialsoft.radarbot_free")),
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.vialsoft.radarbot_free")),
+            )
+            return
+        }
+        val launch = packageManager.getLaunchIntentForPackage(pkg)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        }
+        if (launch == null) {
+            message(R.string.not_found)
+            return
+        }
+        runCatching { startActivity(launch) }.onFailure {
+            message(R.string.not_found)
+            return
+        }
+        if (returnToHome) {
+            message(R.string.radarbot_starting_bg_toast)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                runCatching {
+                    startActivity(
+                        Intent(this, MainActivity::class.java).addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                        ),
+                    )
+                }
+            }, 2_500L)
+        }
+    }
+
+    /** Opens Android's "Display over other apps" permission screen for Radarbot so its floating widget shows over CityLauncher. */
+    private fun openRadarbotOverlaySettings() {
+        val pkg = findInstalledRadarbotPackage(this) ?: return openRadarbot(returnToHome = false)
+        tryStart(
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg")),
+            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")),
+            Intent(Settings.ACTION_SETTINGS),
+        )
     }
 }

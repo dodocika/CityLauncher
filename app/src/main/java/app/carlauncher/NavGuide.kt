@@ -90,7 +90,7 @@ fun extractRouteRef(vararg lines: String?): String? {
 /** Extracts distance to the next maneuver in meters from Thai/English Google Maps text (e.g. "400 ม." -> 400.0, "1.3 กม." -> 1300.0). */
 fun extractTurnDistanceMeters(vararg lines: String?): Double? {
     val joined = lines.filterNotNull().joinToString(" ")
-    val kmMatch = Regex("""(\d+(?:[.,]\d+)?)\s*(?:กม\.?|กิโลเมตร|km\b)""", RegexOption.IGNORE_CASE).find(joined)
+    val kmMatch = Regex("""(\d+(?:[.,]\d+)?)\s*(?:กม\.|กม(?![./])|กิโลเมตร|km\b)(?!\s*/)""", RegexOption.IGNORE_CASE).find(joined)
     if (kmMatch != null) {
         val v = kmMatch.groupValues[1].replace(',', '.').toDoubleOrNull()
         if (v != null && v > 0.0) return v * 1_000.0
@@ -291,6 +291,34 @@ fun extractNavInfo(context: Context, sbn: StatusBarNotification): NavInfo? {
     if (!ongoing) return null
 
     val actionTitles = n.actions?.mapNotNull { it.title?.toString() }?.toSet().orEmpty()
+    val (texts, turnBitmap) = extractNotificationTextsAndBitmap(context, sbn)
+    val parsed = parseNavLines(texts, actionTitles) ?: return null
+    val routeRef = extractRouteRef(parsed.first, parsed.second)
+    val roadNames = if (routeRef == null) extractRoadNames(parsed.first, parsed.second) else emptyList()
+    val turnDistMeters = extractTurnDistanceMeters(parsed.first, parsed.second)
+    val turnDir = extractTurnDirection(parsed.first, parsed.second)
+    val displayPrimary = cleanNavDisplayRoad(parsed.first) ?: parsed.first
+    val displaySecondary = cleanNavDisplayRoad(parsed.second)
+    val roadBadgeLabel = extractRoadBadgeLabel(routeRef, roadNames, displayPrimary, displaySecondary)
+    val tint = turnBitmap?.hasTransparentCorners() == true
+    return NavInfo(
+        primary = displayPrimary,
+        secondary = displaySecondary,
+        eta = parsed.third,
+        routeRef = routeRef,
+        roadNames = roadNames,
+        turnDistMeters = turnDistMeters,
+        turnDir = turnDir,
+        roadBadgeLabel = roadBadgeLabel,
+        icon = turnBitmap?.asImageBitmap(),
+        tintIcon = tint,
+        openIntent = n.contentIntent,
+    )
+}
+
+/** Extracts text lines from RemoteViews + standard Notification extras and optional large icon bitmap. */
+internal fun extractNotificationTextsAndBitmap(context: Context, sbn: StatusBarNotification): Pair<List<String>, Bitmap?> {
+    val n = sbn.notification
     val texts = mutableListOf<String>()
     var turnBitmap: Bitmap? = null
 
@@ -325,29 +353,7 @@ fun extractNavInfo(context: Context, sbn: StatusBarNotification): NavInfo? {
     if (turnBitmap == null) {
         turnBitmap = runCatching { n.getLargeIcon()?.loadDrawable(context)?.toSafeBitmap() }.getOrNull()
     }
-
-    val parsed = parseNavLines(texts, actionTitles) ?: return null
-    val routeRef = extractRouteRef(parsed.first, parsed.second)
-    val roadNames = if (routeRef == null) extractRoadNames(parsed.first, parsed.second) else emptyList()
-    val turnDistMeters = extractTurnDistanceMeters(parsed.first, parsed.second)
-    val turnDir = extractTurnDirection(parsed.first, parsed.second)
-    val displayPrimary = cleanNavDisplayRoad(parsed.first) ?: parsed.first
-    val displaySecondary = cleanNavDisplayRoad(parsed.second)
-    val roadBadgeLabel = extractRoadBadgeLabel(routeRef, roadNames, displayPrimary, displaySecondary)
-    val tint = turnBitmap?.hasTransparentCorners() == true
-    return NavInfo(
-        primary = displayPrimary,
-        secondary = displaySecondary,
-        eta = parsed.third,
-        routeRef = routeRef,
-        roadNames = roadNames,
-        turnDistMeters = turnDistMeters,
-        turnDir = turnDir,
-        roadBadgeLabel = roadBadgeLabel,
-        icon = turnBitmap?.asImageBitmap(),
-        tintIcon = tint,
-        openIntent = n.contentIntent,
-    )
+    return texts to turnBitmap
 }
 
 private fun Bitmap.hasTransparentCorners(): Boolean {
