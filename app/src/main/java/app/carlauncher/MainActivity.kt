@@ -63,13 +63,11 @@ internal class Model(app: Application) : AndroidViewModel(app) {
     val air = Air()
     val trips = TripLog.get(app)
     val updater = AppUpdater(app)
-    val tomtomNav = TomTomNavController()
     val speedCameras = SpeedCameraController(app)
     var page by mutableStateOf<Page>(Page.Home)
     var apps by mutableStateOf<List<AppEntry>?>(null) // null until the first load is done
 
     override fun onCleared() {
-        tomtomNav.close()
         speedCameras.close()
         super.onCleared()
     }
@@ -106,7 +104,6 @@ class MainActivity : ComponentActivity() {
         latest = WeakReference(this)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent { Root() }
-        handleNavIntent(intent)
         if (!prefs.askedLocation) {
             prefs.askedLocation = true
             showLocationDialog()
@@ -154,33 +151,11 @@ class MainActivity : ComponentActivity() {
         if (drive.hasPermission) ContextCompat.startForegroundService(this, Intent(this, TripService::class.java))
     }
 
-    /** Pressing Home while already here closes whatever is open, and handles Google Maps Share intents. */
+    /** Pressing Home while already here closes whatever is open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         page = Page.Home
-        handleNavIntent(intent)
-    }
-
-    private fun handleNavIntent(intent: Intent?) {
-        if (intent == null) return
-        when (intent.action) {
-            Intent.ACTION_SEND -> {
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-                val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim()
-                if (text.isNotEmpty()) {
-                    page = Page.Home
-                    model.tomtomNav.startFromShare(text, subject, prefs.tomtomKey) { drive.location }
-                }
-            }
-            Intent.ACTION_VIEW -> {
-                val data = intent.dataString?.trim().orEmpty()
-                if (data.startsWith("geo:", ignoreCase = true) || "maps" in data.lowercase()) {
-                    page = Page.Home
-                    model.tomtomNav.startFromShare(data, null, prefs.tomtomKey) { drive.location }
-                }
-            }
-        }
     }
 
     @Composable
@@ -214,7 +189,6 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(drive.location, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode) {
             if (drive.location != null) drive.refreshPlace(prefs.language)
-            model.tomtomNav.onLocation(drive.location, prefs.tomtomKey)
             val liveKmh = drive.location?.let { speedKmh(it.speed, it.hasSpeed(), ageMs(it)) }
             model.speedCameras.onLocation(
                 location = drive.location,
@@ -223,11 +197,6 @@ class MainActivity : ComponentActivity() {
                 alertDistMeters = prefs.cameraAlertDist,
                 soundMode = prefs.cameraSoundMode,
             )
-        }
-        LaunchedEffect(model.tomtomNav.statusMessage) {
-            val msg = model.tomtomNav.statusMessage ?: return@LaunchedEffect
-            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
-            model.tomtomNav.clearStatusMessage()
         }
         LaunchedEffect(refreshTick) {
             if (refreshTick > 0) {
@@ -304,11 +273,9 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
                     Box(Modifier.fillMaxSize().safeDrawingPadding().studio(accent.color, onRight = prefs.mapLayout == MapLayout.RIGHT_RUDDER)) {
                         Home(
-                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, model.tomtomNav, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
+                            accent, prefs.carModel, prefs.carPaint, prefs.carView, prefs.carScene, prefs.mapLayout, prefs.nightSky, prefs.themeMode, isLight, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.cameraAlerts, model.speedCameras, drive, media, model.status, model.air, model.trips.current, barShown, slots, repicked, readyUpdate,
                             HomeActions(
                                 allowLocation = ::requestLocation, allowMusic = ::requestMusic, openMaps = { openMaps() },
-                                searchDest = ::showDestinationDialog,
-                                stopTomTomNav = { model.tomtomNav.stop(); message(R.string.dest_stop_toast) },
                                 openPlayer = { openPlayer(apps) { openSlot(YT_MUSIC) } },
                                 openSlot = openSlot, changeSlot = { page = Page.Pick(it) },
                                 screenOff = { page = Page.Dark }, allApps = { page = Page.Drawer }, settings = { page = Page.Settings },
@@ -340,10 +307,10 @@ class MainActivity : ComponentActivity() {
                             Page.Drawer -> Drawer(apps, { open(it) }, { page = Page.Settings }, ::goHome)
                             is Page.Pick -> Picker(p.slot.name ?: getString(p.slot.nameRes), apps, { prefs.setSlot(p.slot.id, it?.component); slotVersion++; goHome() }, ::goHome)
                             Page.Settings -> SettingsSheet(
-                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.tomtomKey, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.customCount, model.speedCameras.osmCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
+                                accent, prefs.carModel, prefs.carPaint, prefs.themeMode, prefs.mapLayout, prefs.carScene, prefs.nightSky, prefs.carView, prefs.mapViewMode, prefs.routeStyle, prefs.mapCarIcon, prefs.mapCarBase, prefs.mapTraffic, prefs.cameraAlerts, prefs.cameraAlertDist, prefs.cameraSoundMode, model.speedCameras.loadedCount, model.speedCameras.customCount, model.speedCameras.osmCount, model.speedCameras.loading, prefs.language, prefs.hideBar, prefs.keepRoute, prefs.autoUpdate, model.updater.state, drive.ready, media.hasAccess, isHome, opensItself,
                                 SettingsActions(
                                     openGarage = { page = Page.Garage },
-                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMapViewMode = prefs::chooseMapViewMode, setRouteStyle = prefs::chooseRouteStyle, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic, editTomTomKey = ::showTomTomKeyDialog,
+                                    setAccent = prefs::chooseAccent, setThemeMode = prefs::chooseThemeMode, setMapLayout = prefs::chooseMapLayout, setCarScene = prefs::chooseCarScene, setNightSky = prefs::chooseNightSky, setCarView = prefs::chooseCarView, setMapViewMode = prefs::chooseMapViewMode, setRouteStyle = prefs::chooseRouteStyle, setMapCarIcon = prefs::chooseMapCarIcon, setMapCarBase = prefs::chooseMapCarBase, setMapTraffic = prefs::chooseMapTraffic,
                                     setCameraAlerts = prefs::chooseCameraAlerts,
                                     setCameraAlertDist = prefs::chooseCameraAlertDist,
                                     setCameraSoundMode = prefs::chooseCameraSoundMode,
@@ -398,160 +365,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goHome() { page = Page.Home }
-
-    private fun showTomTomKeyDialog() {
-        val input = android.widget.EditText(this).apply {
-            setSingleLine(true)
-            hint = getString(R.string.tomtom_dialog_hint)
-            setText(prefs.tomtomKey)
-            setSelection(text.length)
-        }
-        val box = android.widget.FrameLayout(this).apply {
-            val pad = (24 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, 0)
-            addView(input)
-        }
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.tomtom_dialog_title)
-            .setMessage(R.string.tomtom_dialog_msg)
-            .setView(box)
-            .setPositiveButton(R.string.save) { _, _ ->
-                val value = input.text?.toString()?.trim().orEmpty()
-                prefs.chooseTomTomKey(value)
-                message(if (buildTomTomTrafficTileUrl(value, true) != null) R.string.tomtom_saved else R.string.tomtom_cleared)
-            }
-            .setNeutralButton(R.string.tomtom_paste, null)
-            .setNegativeButton(R.string.cancel, null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-                if (clip.isNotEmpty()) {
-                    input.setText(clip)
-                    input.setSelection(clip.length)
-                }
-            }
-        }
-        dialog.show()
-    }
-
-    private fun showDestinationDialog() {
-        val key = prefs.tomtomKey
-        if (buildTomTomTrafficTileUrl(key, true) == null) {
-            message(R.string.dest_need_tomtom_key)
-            showTomTomKeyDialog()
-            return
-        }
-        val d = resources.displayMetrics.density
-        val pad = (18 * d).toInt()
-        val root = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(pad, (10 * d).toInt(), pad, 0)
-        }
-        val tip = android.widget.TextView(this).apply {
-            text = getString(R.string.dest_dialog_tip)
-            textSize = 13f
-            setPadding(0, 0, 0, (10 * d).toInt())
-        }
-        val input = android.widget.EditText(this).apply {
-            setSingleLine(true)
-            hint = getString(R.string.dest_dialog_hint)
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-        }
-        val statusView = android.widget.TextView(this).apply {
-            textSize = 13f
-            setPadding(0, (8 * d).toInt(), 0, (6 * d).toInt())
-            visibility = android.view.View.GONE
-        }
-        val hits = ArrayList<TomTomSearchHit>()
-        val labels = ArrayList<String>()
-        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, labels)
-        val listView = android.widget.ListView(this).apply {
-            this.adapter = adapter
-            visibility = android.view.View.GONE
-        }
-        root.addView(tip)
-        root.addView(input)
-        root.addView(statusView)
-        root.addView(
-            listView,
-            android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                (220 * d).toInt(),
-            ),
-        )
-
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.dest_dialog_title)
-            .setView(root)
-            .setPositiveButton(R.string.dest_search_btn, null)
-            .setNeutralButton(R.string.dest_paste_gmaps, null)
-            .setNegativeButton(R.string.dest_open_gmaps) { _, _ -> openMaps() }
-            .create()
-
-        fun runSearchOrLink(raw: String) {
-            val q = raw.trim()
-            if (q.isEmpty()) return
-            // If user entered/pasted a Google Maps link or raw lat,lon coordinates, route directly
-            if ("http://" in q || "https://" in q || q.startsWith("geo:", ignoreCase = true) || extractCoordsFromMapText(q) != null) {
-                dialog.dismiss()
-                model.tomtomNav.startFromShare(q, null, key) { drive.location }
-                return
-            }
-            statusView.text = getString(R.string.dest_searching)
-            statusView.visibility = android.view.View.VISIBLE
-            listView.visibility = android.view.View.GONE
-            model.tomtomNav.search(q, key, drive.location) { results ->
-                hits.clear()
-                hits.addAll(results)
-                labels.clear()
-                for (h in results) {
-                    val distStr = h.distMeters?.let { " · ${formatThaiDistance(it)}" }.orEmpty()
-                    val addr = h.dest.address?.let { "\n$it" }.orEmpty()
-                    labels.add("${h.dest.name}$distStr$addr")
-                }
-                adapter.notifyDataSetChanged()
-                if (results.isEmpty()) {
-                    statusView.text = getString(R.string.dest_no_results)
-                    statusView.visibility = android.view.View.VISIBLE
-                    listView.visibility = android.view.View.GONE
-                } else {
-                    statusView.visibility = android.view.View.GONE
-                    listView.visibility = android.view.View.VISIBLE
-                }
-            }
-        }
-
-        listView.setOnItemClickListener { _, _, position, _ ->
-            val picked = hits.getOrNull(position) ?: return@setOnItemClickListener
-            dialog.dismiss()
-            model.tomtomNav.startTo(picked.dest, key, drive.location)
-        }
-        input.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
-                runSearchOrLink(input.text?.toString().orEmpty())
-                true
-            } else false
-        }
-        dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
-                runSearchOrLink(input.text?.toString().orEmpty())
-            }
-            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim().orEmpty()
-                if (clip.isEmpty()) {
-                    message(R.string.dest_clipboard_empty)
-                } else {
-                    input.setText(clip)
-                    input.setSelection(clip.length)
-                    runSearchOrLink(clip)
-                }
-            }
-        }
-        dialog.show()
-    }
 
     private fun installPendingUpdate() {
         if (!model.updater.canRequestInstall()) {

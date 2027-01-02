@@ -39,10 +39,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.android.style.sources.RasterSource
-import org.maplibre.android.style.sources.TileSet
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -106,8 +103,6 @@ fun rememberMapView(gestures: Boolean, light: Boolean = false, onDrawn: () -> Un
     return view
 }
 
-private const val TOMTOM_TRAFFIC_SOURCE_ID = "tomtom_traffic_src"
-private const val TOMTOM_TRAFFIC_LAYER_ID = "tomtom_traffic_layer"
 private const val ROUTE_GEO_SOURCE_ID = "nav_route_geo_src"
 private const val ROUTE_OUTER_SHADOW_ID = "nav_route_outer_shadow"
 private const val ROUTE_CASING_ID = "nav_route_casing"
@@ -115,8 +110,6 @@ private const val ROUTE_INNER_ID = "nav_route_inner"
 private const val ROUTE_JAM_SOURCE_ID = "nav_route_jam_src"
 private const val ROUTE_JAM_CASING_ID = "nav_route_jam_casing"
 private const val ROUTE_JAM_INNER_ID = "nav_route_jam_inner"
-private const val ROUTE_DEST_SOURCE_ID = "nav_route_dest_src"
-private const val ROUTE_DEST_LAYER_ID = "nav_route_dest_pin"
 private const val SPEED_CAMERA_SOURCE_ID = "speed_cam_src"
 private const val SPEED_CAMERA_LAYER_ID = "speed_cam_layer"
 private const val AMAP_LANE_DASH_LAYER_ID = "amap_lane_dash"
@@ -184,7 +177,7 @@ private fun applyHorizonRoadStyle(style: Style, horizonSky: Boolean, light: Bool
                         ),
                     )
                 }
-                val anchor = listOf(TOMTOM_TRAFFIC_LAYER_ID, ROUTE_OUTER_SHADOW_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other")
+                val anchor = listOf(ROUTE_OUTER_SHADOW_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other")
                     .firstOrNull { style.getLayer(it) != null }
                 if (anchor != null) style.addLayerBelow(dashLayer, anchor) else style.addLayer(dashLayer)
             }
@@ -246,79 +239,6 @@ private fun syncSpeedCameraLayer(style: Style, cameras: List<SpeedCamera>, show:
     }
 }
 
-enum class TomTomTrafficStatus { UNKNOWN, OK, QUOTA_EXCEEDED, INVALID_KEY }
-
-/** Converts WGS84 lat/lon to Web Mercator slippy-map tile coordinates at [zoom]. */
-fun tomtomTileXY(lat: Double, lon: Double, zoom: Int): Pair<Int, Int> {
-    val n = 1 shl zoom.coerceIn(0, 22)
-    val clampedLat = lat.coerceIn(-85.0511, 85.0511)
-    val x = (((lon + 180.0) / 360.0) * n).toInt().coerceIn(0, n - 1)
-    val latRad = Math.toRadians(clampedLat)
-    val y = ((1.0 - kotlin.math.ln(kotlin.math.tan(latRad) + 1.0 / kotlin.math.cos(latRad)) / Math.PI) / 2.0 * n)
-        .toInt().coerceIn(0, n - 1)
-    return x to y
-}
-
-/**
- * Builds the TomTom Raster Traffic Flow v4 tile URL (transparent 512px PNG overlay).
- * Using 512px tiles with maxZoom=15 keeps crisp dual-carriageway resolution while cutting
- * tile requests by ~16x in deep 77.5-degree 3D horizon view so long highway trips stay well
- * inside TomTom's free quota.
- */
-fun buildTomTomTrafficTileUrl(apiKey: String, light: Boolean): String? {
-    val clean = apiKey.trim().filter { it.isLetterOrDigit() || it in "-_." }
-    if (clean.length < 8) return null
-    val style = if (light) "relative0" else "relative0-dark"
-    return "https://api.tomtom.com/traffic/map/4/tile/flow/$style/{z}/{x}/{y}.png?tileSize=512&key=$clean"
-}
-
-/** Lightweight single-tile health check so we detect TomTom 429 quota exhaustion or 403 invalid key cleanly. */
-suspend fun probeTomTomTrafficStatus(apiKey: String, lat: Double, lon: Double): TomTomTrafficStatus =
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val clean = apiKey.trim().filter { it.isLetterOrDigit() || it in "-_." }
-        if (clean.length < 8) return@withContext TomTomTrafficStatus.UNKNOWN
-        val (x, y) = tomtomTileXY(lat, lon, 12)
-        val url = "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/12/$x/$y.png?tileSize=256&key=$clean"
-        runCatching {
-            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 6_000
-                readTimeout = 6_000
-                useCaches = false
-            }
-            try {
-                when (conn.responseCode) {
-                    in 200..299 -> TomTomTrafficStatus.OK
-                    429 -> TomTomTrafficStatus.QUOTA_EXCEEDED
-                    401, 403 -> TomTomTrafficStatus.INVALID_KEY
-                    else -> TomTomTrafficStatus.UNKNOWN
-                }
-            } finally {
-                conn.disconnect()
-            }
-        }.getOrDefault(TomTomTrafficStatus.UNKNOWN)
-    }
-
-private fun syncTomTomTrafficLayer(style: Style, tileUrl: String?, light: Boolean) {
-    runCatching {
-        if (style.getLayer(TOMTOM_TRAFFIC_LAYER_ID) != null) style.removeLayer(TOMTOM_TRAFFIC_LAYER_ID)
-        if (style.getSource(TOMTOM_TRAFFIC_SOURCE_ID) != null) style.removeSource(TOMTOM_TRAFFIC_SOURCE_ID)
-        if (tileUrl == null) return
-
-        val tileSet = TileSet("2.2.0", tileUrl).apply {
-            minZoom = 6f
-            maxZoom = 15f
-        }
-        style.addSource(RasterSource(TOMTOM_TRAFFIC_SOURCE_ID, tileSet, 512))
-        val layer = RasterLayer(TOMTOM_TRAFFIC_LAYER_ID, TOMTOM_TRAFFIC_SOURCE_ID).withProperties(
-            PropertyFactory.rasterOpacity(if (light) 0.96f else 0.92f),
-            PropertyFactory.rasterFadeDuration(120f),
-        )
-        val anchor = listOf(ROUTE_OUTER_SHADOW_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
-        if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
-    }
-}
-
 /** Width tiers: 0 = outermost contrast shadow, 1 = colored border/casing, 2 = vivid inner core. */
 private fun routeWidth(tier: Int) = Expression.interpolate(
     Expression.exponential(1.4f),
@@ -363,17 +283,13 @@ private fun ensureRouteLayers(style: Style, light: Boolean, routeStyle: RouteSty
     if (style.getSource(ROUTE_JAM_SOURCE_ID) == null) {
         style.addSource(GeoJsonSource(ROUTE_JAM_SOURCE_ID, FeatureCollection.fromFeatures(emptyList())))
     }
-    if (style.getSource(ROUTE_DEST_SOURCE_ID) == null) {
-        style.addSource(GeoJsonSource(ROUTE_DEST_SOURCE_ID, FeatureCollection.fromFeatures(emptyList())))
-    }
 
     val existingOuter = style.getLayer(ROUTE_OUTER_SHADOW_ID)
     val existingCasing = style.getLayer(ROUTE_CASING_ID)
     val existingInner = style.getLayer(ROUTE_INNER_ID)
     val existingJamCasing = style.getLayer(ROUTE_JAM_CASING_ID)
     val existingJamInner = style.getLayer(ROUTE_JAM_INNER_ID)
-    val existingDest = style.getLayer(ROUTE_DEST_LAYER_ID)
-    if (existingOuter != null && existingCasing != null && existingInner != null && existingJamCasing != null && existingJamInner != null && existingDest != null) {
+    if (existingOuter != null && existingCasing != null && existingInner != null && existingJamCasing != null && existingJamInner != null) {
         existingOuter.setProperties(
             PropertyFactory.visibility(if (showOuterShadow) Property.VISIBLE else Property.NONE),
             PropertyFactory.lineColor(outerShadowColor),
@@ -416,14 +332,8 @@ private fun ensureRouteLayers(style: Style, light: Boolean, routeStyle: RouteSty
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         PropertyFactory.lineWidth(routeWidth(tier = 2)),
     )
-    val destPinLayer = CircleLayer(ROUTE_DEST_LAYER_ID, ROUTE_DEST_SOURCE_ID).withProperties(
-        PropertyFactory.circleColor("#EA4335"),
-        PropertyFactory.circleRadius(10f),
-        PropertyFactory.circleStrokeColor("#FFFFFF"),
-        PropertyFactory.circleStrokeWidth(3.5f),
-    )
     val anchor = listOf("building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
-    for (layer in listOf(outerShadow, casing, inner, jamCasingLayer, jamInnerLayer, destPinLayer)) {
+    for (layer in listOf(outerShadow, casing, inner, jamCasingLayer, jamInnerLayer)) {
         if (style.getLayer(layer.id) != null) continue
         if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
     }
@@ -457,12 +367,7 @@ private fun extractSegments(features: List<Feature>, priority: Boolean, defaultR
     return out
 }
 
-/**
- * Draws the active route line:
- * - When a real TomTom route is active, renders the exact TomTom polyline + red destination pin.
- * - When TomTom API is configured without an active TomTom route, leaves the map clean (no legacy guessed lines).
- * - Otherwise (free mode without TomTom key), falls back to Google Maps notification road tracing.
- */
+/** Traces the active Google Maps navigation route and overlays GPS/ETA traffic congestion colors. */
 private fun updateTracedRoute(
     map: MapLibreMap,
     style: Style,
@@ -473,36 +378,14 @@ private fun updateTracedRoute(
     routeStyle: RouteStyle,
     showTraffic: Boolean,
     trafficLevel: TrafficLevel,
-    tomtomConfigured: Boolean,
-    tomtomRoutePoints: List<GeoPt>?,
-    tomtomDest: TomTomDest?,
 ) {
     runCatching {
-        val activeTraffic = if (showTraffic && !tomtomConfigured) trafficLevel else TrafficLevel.FREE
+        val activeTraffic = if (showTraffic) trafficLevel else TrafficLevel.FREE
         ensureRouteLayers(style, light, routeStyle, activeTraffic)
         val source = style.getSourceAs<GeoJsonSource>(ROUTE_GEO_SOURCE_ID) ?: return
         val jamSource = style.getSourceAs<GeoJsonSource>(ROUTE_JAM_SOURCE_ID) ?: return
-        val destSource = style.getSourceAs<GeoJsonSource>(ROUTE_DEST_SOURCE_ID) ?: return
 
-        // 1) Exact TomTom Routing API blue line + destination pin (highest accuracy, zero guessing)
-        if (!tomtomRoutePoints.isNullOrEmpty() && tomtomRoutePoints.size >= 2) {
-            val line = LineString.fromLngLats(tomtomRoutePoints.map { MapPoint.fromLngLat(it.lon, it.lat) })
-            source.setGeoJson(FeatureCollection.fromFeature(Feature.fromGeometry(line)))
-            jamSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
-            if (tomtomDest != null) {
-                destSource.setGeoJson(
-                    FeatureCollection.fromFeature(Feature.fromGeometry(MapPoint.fromLngLat(tomtomDest.lon, tomtomDest.lat))),
-                )
-            } else {
-                destSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
-            }
-            return
-        }
-
-        destSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
-
-        // 2) When TomTom API is configured without an active TomTom route, skip legacy guessed route/jam lines
-        if (tomtomConfigured || nav == null || location == null) {
+        if (nav == null || location == null) {
             source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
             jamSource.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
             return
@@ -623,12 +506,8 @@ fun LiveMap(
     carIcon: Boolean = true,
     carBase: CarBaseStyle = CarBaseStyle.COMPASS,
     showTraffic: Boolean = true,
-    tomtomKey: String = "",
-    tomtomTrafficOk: Boolean = true,
     trafficLevel: TrafficLevel = TrafficLevel.FREE,
     zoom: Double = 16.6,
-    tomtomRoutePoints: List<GeoPt>? = null,
-    tomtomDest: TomTomDest? = null,
     showCameras: Boolean = false,
     speedCameras: List<SpeedCamera> = emptyList(),
     modifier: Modifier = Modifier,
@@ -638,7 +517,6 @@ fun LiveMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var appliedLight by remember { mutableStateOf(light) }
-    var appliedTrafficUrl by remember { mutableStateOf<String?>(null) }
     var boxHeightPx by remember { mutableIntStateOf(0) }
     var drawn by remember { mutableStateOf(false) }
     var late by remember { mutableStateOf(false) }
@@ -671,7 +549,6 @@ fun LiveMap(
     ) { m, s ->
         map = m
         style = s
-        appliedTrafficUrl = null
         m.addOnCameraIdleListener { routeTick++ }
     }
     LaunchedEffect(Unit) { delay(8_000); late = true }
@@ -681,22 +558,8 @@ fun LiveMap(
             appliedLight = light
             m.setStyle(Style.Builder().fromUri(if (light) "asset://map_light.json" else "asset://map.json")) { s ->
                 style = s
-                appliedTrafficUrl = null
                 routeTick++
             }
-        }
-    }
-    val tomtomConfigured = remember(tomtomKey, tomtomTrafficOk) {
-        tomtomTrafficOk && buildTomTomTrafficTileUrl(tomtomKey, true) != null
-    }
-    val desiredTrafficUrl = remember(showTraffic, tomtomKey, light, tomtomTrafficOk) {
-        if (showTraffic && tomtomTrafficOk) buildTomTomTrafficTileUrl(tomtomKey, light) else null
-    }
-    LaunchedEffect(style, desiredTrafficUrl, light) {
-        val s = style ?: return@LaunchedEffect
-        if (s.isFullyLoaded && (desiredTrafficUrl != appliedTrafficUrl || (desiredTrafficUrl != null && s.getLayer(TOMTOM_TRAFFIC_LAYER_ID) == null))) {
-            syncTomTomTrafficLayer(s, desiredTrafficUrl, light)
-            appliedTrafficUrl = desiredTrafficUrl
         }
     }
     LaunchedEffect(style, isHorizon, light) {
@@ -707,12 +570,12 @@ fun LiveMap(
         val s = style ?: return@LaunchedEffect
         if (s.isFullyLoaded) syncSpeedCameraLayer(s, speedCameras, showCameras)
     }
-    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, routeStyle, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest, routeTick) {
+    LaunchedEffect(map, style, location, nav?.routeRef, nav?.roadNames, nav?.turnDistMeters, nav?.turnDir, nav != null, light, routeStyle, showTraffic, trafficLevel, routeTick) {
         val m = map ?: return@LaunchedEffect
         val s = style ?: return@LaunchedEffect
         val v = view ?: return@LaunchedEffect
         if (s.isFullyLoaded) {
-            updateTracedRoute(m, s, v, location, nav, light, routeStyle, showTraffic, trafficLevel, tomtomConfigured, tomtomRoutePoints, tomtomDest)
+            updateTracedRoute(m, s, v, location, nav, light, routeStyle, showTraffic, trafficLevel)
         }
     }
     // Lower car position (81% down in Horizon Sky, 78% in 3D, 62% in 2D) so the road stretches dramatically ahead
@@ -822,8 +685,7 @@ fun LiveMap(
                 }
             }
         }
-        val credit = if (desiredTrafficUrl != null) "© OpenStreetMap · TomTom Traffic" else "© OpenStreetMap"
-        Txt(credit, 16, noteColor.copy(alpha = 0.55f), Modifier.align(Alignment.TopEnd).padding(horizontal = 16.dp, vertical = 10.dp))
+        Txt("© OpenStreetMap", 16, noteColor.copy(alpha = 0.55f), Modifier.align(Alignment.TopEnd).padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }
 

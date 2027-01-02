@@ -186,9 +186,70 @@ fun parseEtaAvgSpeedKmh(eta: String?): Double? {
     return distKm / (minutes / 60.0)
 }
 
+/** Formats remaining distance cleanly in Thai (e.g. "350 ม.", "2.4 กม."). */
+fun formatThaiDistance(meters: Double): String = when {
+    meters < 950.0 -> "${(kotlin.math.round(meters / 10.0).toInt() * 10).coerceAtLeast(10)} ม."
+    meters < 10_000.0 -> String.format(java.util.Locale.US, "%.1f กม.", meters / 1_000.0)
+    else -> "${kotlin.math.round(meters / 1_000.0).toInt()} กม."
+}
+
+/**
+ * Splits a Google Maps ETA line (e.g. "2 ชม. 9 นาที · 102 กม. · จะมาถึง 17:37 น.")
+ * into (topLine = duration & distance, bottomLine = arrival clock formatted as "จะถึงเวลา 17:37 น.").
+ */
+fun splitNavEta(eta: String?): Pair<String, String?>? {
+    val clean = eta?.trim()?.replace(Regex("\\s+"), " ") ?: return null
+    if (clean.isEmpty()) return null
+    val parts = clean.split(Regex("""\s*[·•]\s*"""))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+    if (parts.isEmpty()) return null
+
+    val hasThai = clean.any { it in '\u0E00'..'\u0E7F' }
+    val clockRegex = Regex("""\b\d{1,2}[:.]\d{2}(?:\s*(?:น\.|AM|PM|am|pm))?""")
+    fun formatArrival(raw: String): String {
+        val normalized = raw
+            .replace("จะมาถึง", "จะถึงเวลา")
+            .replace(Regex("""^ถึงเวลา\s*"""), "จะถึงเวลา ")
+            .replace(Regex("""^ถึง\s+"""), "จะถึงเวลา ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if ("จะถึงเวลา" in normalized) {
+            return if (hasThai && !normalized.endsWith("น.") && Regex("""\d{1,2}[:.]\d{2}$""").containsMatchIn(normalized)) {
+                "$normalized น."
+            } else normalized
+        }
+        val isClockOnly = clockRegex.containsMatchIn(normalized)
+        return when {
+            hasThai && isClockOnly -> {
+                val withSuffix = if (normalized.endsWith("น.")) normalized else "$normalized น."
+                "จะถึงเวลา $withSuffix"
+            }
+            !hasThai && isClockOnly && !normalized.startsWith("ETA", ignoreCase = true) && !normalized.startsWith("Arrive", ignoreCase = true) ->
+                "ETA $normalized"
+            else -> normalized
+        }
+    }
+
+    if (parts.size == 1) {
+        val single = parts.first()
+        val isArrival = "จะมาถึง" in single || "จะถึง" in single || clockRegex.containsMatchIn(single)
+        return (if (isArrival) formatArrival(single) else single) to null
+    }
+
+    val last = parts.last()
+    val lastIsArrival = "จะมาถึง" in last || "จะถึง" in last || "ถึง " in last ||
+        "eta" in last.lowercase() || "arrive" in last.lowercase() || clockRegex.containsMatchIn(last)
+    return if (lastIsArrival) {
+        parts.dropLast(1).joinToString(" · ") to formatArrival(last)
+    } else {
+        parts.joinToString(" · ") to null
+    }
+}
+
 /**
  * Estimates traffic congestion along the active route using live GPS speed and Google Maps' ETA
- * average speed (free zero-API-key fallback when TomTom live traffic tiles are not configured).
+ * average speed.
  */
 fun estimateTrafficLevel(speedKmh: Int?, eta: String?): TrafficLevel {
     val etaAvg = parseEtaAvgSpeedKmh(eta)

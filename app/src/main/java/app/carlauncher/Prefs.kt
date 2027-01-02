@@ -235,23 +235,13 @@ class Prefs(context: Context) {
         sp.edit { putString("map_car_base", style.id) }
     }
 
-    /** Show traffic congestion colors on the route and TomTom live traffic overlay when configured. */
+    /** Show traffic congestion colors on the active navigation route. */
     var mapTraffic by mutableStateOf(sp.getBoolean("map_traffic", true))
         private set
 
     fun chooseMapTraffic(on: Boolean) {
         mapTraffic = on
         sp.edit { putBoolean("map_traffic", on) }
-    }
-
-    /** Optional free personal TomTom Developer API key for live traffic flow tiles across all roads. */
-    var tomtomKey by mutableStateOf(sp.getString("tomtom_key", "") ?: "")
-        private set
-
-    fun chooseTomTomKey(key: String) {
-        val cleaned = key.trim()
-        tomtomKey = cleaned
-        sp.edit { putString("tomtom_key", cleaned) }
     }
 
     /** Built-in speed camera & red-light camera alerts (offline custom/imported + OSM). */

@@ -302,18 +302,26 @@ class LogicTest {
         assertEquals(TrafficLevel.MODERATE, estimateTrafficLevel(24, "14 นาที · 5.4 กม. · จะมาถึง 16:27 น."))
         assertEquals(TrafficLevel.FREE, estimateTrafficLevel(68, "10 นาที · 11.2 กม. · จะมาถึง 16:23 น."))
 
-        // TomTom live traffic tile URL validation (512px tiles reduce quota burn ~16x in 3D horizon view)
+        // Right-side 2-line ETA splitting & Thai wording ("จะมาถึง" -> "จะถึงเวลา")
         assertEquals(
-            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?tileSize=512&key=MyTestKey1234",
-            buildTomTomTrafficTileUrl(" MyTestKey1234 ", light = true),
+            "2 ชม. 9 นาที · 102 กม." to "จะถึงเวลา 17:37 น.",
+            splitNavEta("2 ชม. 9 นาที · 102 กม. · จะมาถึง 17:37 น."),
         )
         assertEquals(
-            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/{z}/{x}/{y}.png?tileSize=512&key=MyTestKey1234",
-            buildTomTomTrafficTileUrl("MyTestKey1234", light = false),
+            "15 นาที · 8.4 กม." to "จะถึงเวลา 14:45 น.",
+            splitNavEta("15 นาที · 8.4 กม. · 14:45 น."),
         )
-        assertNull(buildTomTomTrafficTileUrl("", light = true))
-        val (tx, ty) = tomtomTileXY(13.7563, 100.5018, 12)
-        assertEquals(3191, tx)
-        assertEquals(1889, ty)
+        assertEquals(
+            "5 ชม. 14 นาที · 367 กม." to "จะถึงเวลา 18:34 น.",
+            splitNavEta("5 ชม. 14 นาที · 367 กม. · 18:34"),
+        )
+        assertEquals(
+            "15 min · 8.4 km" to "ETA 2:45 PM",
+            splitNavEta("15 min · 8.4 km · 2:45 PM"),
+        )
+        assertEquals("15 นาที · 8.4 กม." to null, splitNavEta("15 นาที · 8.4 กม."))
+        assertEquals("250 ม.", formatThaiDistance(248.0))
+        assertEquals("1.4 กม.", formatThaiDistance(1420.0))
+        assertEquals("15 กม.", formatThaiDistance(15_200.0))
     }
 }
