@@ -775,7 +775,7 @@ fun LiveMap(
             }
         }
         val credit = if (desiredTrafficUrl != null) "© OpenStreetMap · TomTom Traffic" else "© OpenStreetMap"
-        Txt(credit, 20, noteColor, Modifier.align(Alignment.TopStart).padding(18.dp))
+        Txt(credit, 16, noteColor.copy(alpha = 0.55f), Modifier.align(Alignment.TopEnd).padding(horizontal = 16.dp, vertical = 10.dp))
     }
 }
 

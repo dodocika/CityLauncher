@@ -374,94 +374,88 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
         mapTraffic && buildTomTomTrafficTileUrl(tomtomKey, true) != null
     }
 
-    Box(modifier.fillMaxWidth().card(34)) {
-        LiveMap(
-            location = drive.location,
-            nav = nav,
-            accent = accent,
-            carModel = carModel,
-            carPaint = carPaint,
-            light = mapLight,
-            viewMode = mapViewMode,
-            routeStyle = routeStyle,
-            weather = drive.weather,
-            nightSky = nightSky,
-            carIcon = mapCarIcon,
-            carBase = mapCarBase,
-            showTraffic = mapTraffic,
-            tomtomKey = tomtomKey,
-            trafficLevel = trafficLevel,
-            zoom = zoom,
-            tomtomRoutePoints = tomtomProgress?.trimmedPoints ?: tomtomRoute?.points,
-            tomtomDest = tomtomRoute?.dest,
-            showCameras = cameraAlerts,
-            speedCameras = if (cameraAlerts) speedCameras.cameras else emptyList(),
-            modifier = Modifier.fillMaxSize(),
-        )
-        // Tap anywhere on the map body to open Google Maps
-        Box(Modifier.fillMaxSize().tap(34, stringResource(R.string.open_maps), onClick = open))
-
-        // Top overlay stack: Turn-by-Turn banner + Speed Camera alert card (never overlap)
-        val hasTopBanner = (tomtomLoading != null && tomtomNavInfo == null) || displayNav != null || activeCameraAlert != null
-        if (hasTopBanner) {
-            Column(
-                Modifier.align(Alignment.TopStart).padding(18.dp).fillMaxWidth(),
-                Arrangement.spacedBy(12.dp),
+    Column(modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        // Dedicated turn-by-turn direction bar ABOVE the map card so it never covers the sky or horizon
+        if (tomtomLoading != null && tomtomNavInfo == null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(Color(0xFF005B52))
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                Arrangement.spacedBy(18.dp),
+                Alignment.CenterVertically,
             ) {
-                if (tomtomLoading != null && tomtomNavInfo == null) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(28.dp))
-                            .background(Color(0xF5005B52))
-                            .padding(horizontal = 28.dp, vertical = 20.dp),
-                        Arrangement.spacedBy(20.dp),
-                        Alignment.CenterVertically,
-                    ) {
-                        Glyph(Icons.Search, null, 48, Color.White)
-                        BasicText(
-                            tomtomLoading,
-                            style = TextStyle(color = Color.White, fontSize = 34.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box(
-                            Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x33FFFFFF))
-                                .tap(34, stringResource(R.string.stop_nav), onClick = onStopTomTomNav),
-                            Alignment.Center,
-                        ) {
-                            Glyph(Icons.Close, null, 34, Color.White)
-                        }
-                    }
-                } else if (displayNav != null) {
-                    NavBanner(
-                        nav = displayNav,
-                        onClick = {
-                            if (isTomTomActive) {
-                                onSearchDest()
-                            } else {
-                                val sent = displayNav.openIntent?.let { runCatching { it.send(); true }.getOrDefault(false) } ?: false
-                                if (!sent) open()
-                            }
-                        },
-                        onStop = if (isTomTomActive) onStopTomTomNav else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                if (activeCameraAlert != null) {
-                    CameraAlertBanner(
-                        alert = activeCameraAlert,
-                        onClick = { if (activeCameraAlert.isPreview) speedCameras.dismissPreview() },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                Glyph(Icons.Search, null, 42, Color.White)
+                BasicText(
+                    tomtomLoading,
+                    style = TextStyle(color = Color.White, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF))
+                        .tap(29, stringResource(R.string.stop_nav), onClick = onStopTomTomNav),
+                    Alignment.Center,
+                ) {
+                    Glyph(Icons.Close, null, 30, Color.White)
                 }
             }
+        } else if (displayNav != null) {
+            NavBanner(
+                nav = displayNav,
+                onClick = {
+                    if (isTomTomActive) {
+                        onSearchDest()
+                    } else {
+                        val sent = displayNav.openIntent?.let { runCatching { it.send(); true }.getOrDefault(false) } ?: false
+                        if (!sent) open()
+                    }
+                },
+                onStop = if (isTomTomActive) onStopTomTomNav else null,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
+
+        Box(Modifier.fillMaxWidth().weight(1f).card(34)) {
+            LiveMap(
+                location = drive.location,
+                nav = nav,
+                accent = accent,
+                carModel = carModel,
+                carPaint = carPaint,
+                light = mapLight,
+                viewMode = mapViewMode,
+                routeStyle = routeStyle,
+                weather = drive.weather,
+                nightSky = nightSky,
+                carIcon = mapCarIcon,
+                carBase = mapCarBase,
+                showTraffic = mapTraffic,
+                tomtomKey = tomtomKey,
+                trafficLevel = trafficLevel,
+                zoom = zoom,
+                tomtomRoutePoints = tomtomProgress?.trimmedPoints ?: tomtomRoute?.points,
+                tomtomDest = tomtomRoute?.dest,
+                showCameras = cameraAlerts,
+                speedCameras = if (cameraAlerts) speedCameras.cameras else emptyList(),
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Tap anywhere on the map body to open Google Maps
+            Box(Modifier.fillMaxSize().tap(34, stringResource(R.string.open_maps), onClick = open))
+
+            // Transient speed-camera warning banner (floats briefly without resizing MapLibre)
+            if (activeCameraAlert != null) {
+                CameraAlertBanner(
+                    alert = activeCameraAlert,
+                    onClick = { if (activeCameraAlert.isPreview) speedCameras.dismissPreview() },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(16.dp).fillMaxWidth(),
+                )
+            }
 
         // Google-Maps-style vivid blue road callout pill & live traffic status chip above the bottom-left buttons
         val roadBadge = displayNav?.roadBadgeLabel
@@ -566,20 +560,15 @@ private fun MapPanel(drive: Drive, nav: NavInfo?, tomtomNav: TomTomNavController
             MapBtn(Icons.Add, btnFill, btnBorder, btnInk) { zoom = (zoom + 1.0).coerceAtMost(18.5) }
             MapBtn(Icons.Minus, btnFill, btnBorder, btnInk) { zoom = (zoom - 1.0).coerceAtLeast(12.0) }
         }
+        }
     }
 }
 
-/** Google-Maps-style dark teal turn-by-turn banner overlaid on the map card while navigating. */
+/** Slim Google-Maps-style dark teal turn-by-turn header positioned above the map card so it never covers the sky. */
 @Composable
 private fun NavBanner(nav: NavInfo, onClick: () -> Unit, onStop: (() -> Unit)? = null, modifier: Modifier = Modifier) {
-    val tealMain = Color(0xF5005B52)
-    val tealSub = Color(0xF500423B)
-    val mainShape = RoundedCornerShape(
-        topStart = 28.dp,
-        topEnd = 28.dp,
-        bottomEnd = 28.dp,
-        bottomStart = if (nav.eta != null) 0.dp else 28.dp,
-    )
+    val tealMain = Color(0xFF005B52)
+    val tealSub = Color(0xFF00423B)
     val fallbackArrow = when (nav.turnDir) {
         TurnDir.LEFT -> Icons.TurnLeft
         TurnDir.RIGHT -> Icons.TurnRight
@@ -588,65 +577,68 @@ private fun NavBanner(nav: NavInfo, onClick: () -> Unit, onStop: (() -> Unit)? =
         TurnDir.STRAIGHT -> Icons.TurnStraight
         TurnDir.UNKNOWN -> Icons.Arrow
     }
-    Column(modifier.tap(28, stringResource(R.string.open_maps), onClick = onClick)) {
-        Row(
-            Modifier.fillMaxWidth().clip(mainShape).background(tealMain).padding(horizontal = 32.dp, vertical = 22.dp),
-            Arrangement.spacedBy(24.dp),
-            Alignment.CenterVertically,
-        ) {
-            if (nav.icon != null) {
-                Image(
-                    nav.icon,
-                    null,
-                    Modifier.size(84.dp).clip(RoundedCornerShape(16.dp)),
-                    colorFilter = if (nav.tintIcon) ColorFilter.tint(Color.White) else null,
-                )
-            } else {
-                Glyph(fallbackArrow, null, 72, Color.White)
-            }
-            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-                BasicText(
-                    nav.primary,
-                    style = TextStyle(color = Color.White, fontSize = 44.sp, lineHeight = 52.sp, fontWeight = FontWeight.Bold),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!nav.secondary.isNullOrBlank()) {
-                    BasicText(
-                        nav.secondary,
-                        style = TextStyle(color = Color(0xFFE0F2F1), fontSize = 32.sp, lineHeight = 40.sp, fontWeight = FontWeight.Medium),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (onStop != null) {
-                Box(
-                    Modifier
-                        .size(72.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x33FFFFFF))
-                        .tap(36, stringResource(R.string.stop_nav), onClick = onStop),
-                    Alignment.Center,
-                ) {
-                    Glyph(Icons.Close, null, 36, Color.White)
-                }
-            }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(28.dp))
+            .background(tealMain)
+            .tap(28, stringResource(R.string.open_maps), onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        Arrangement.spacedBy(18.dp),
+        Alignment.CenterVertically,
+    ) {
+        if (nav.icon != null) {
+            Image(
+                nav.icon,
+                null,
+                Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)),
+                colorFilter = if (nav.tintIcon) ColorFilter.tint(Color.White) else null,
+            )
+        } else {
+            Glyph(fallbackArrow, null, 56, Color.White)
         }
-        if (nav.eta != null) {
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
-                    .background(tealSub)
-                    .padding(horizontal = 28.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
+            BasicText(
+                nav.primary,
+                style = TextStyle(color = Color.White, fontSize = 38.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!nav.secondary.isNullOrBlank()) {
                 BasicText(
-                    nav.eta,
-                    style = TextStyle(color = Color.White, fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.SemiBold),
+                    nav.secondary,
+                    style = TextStyle(color = Color(0xFFE0F2F1), fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+        if (!nav.eta.isNullOrBlank()) {
+            Box(
+                Modifier
+                    .widthIn(max = 520.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(tealSub)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                Alignment.Center,
+            ) {
+                BasicText(
+                    nav.eta,
+                    style = TextStyle(color = Color.White, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (onStop != null) {
+            Box(
+                Modifier
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33FFFFFF))
+                    .tap(30, stringResource(R.string.stop_nav), onClick = onStop),
+                Alignment.Center,
+            ) {
+                Glyph(Icons.Close, null, 30, Color.White)
             }
         }
     }
