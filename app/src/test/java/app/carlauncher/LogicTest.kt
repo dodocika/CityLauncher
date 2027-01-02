@@ -154,15 +154,18 @@ class LogicTest {
     }
 
     @Test fun garageCatalogAndPaintShaderWorkCleanly() {
-        assertEquals(5, CarBrand.entries.size)
+        assertEquals(6, CarBrand.entries.size)
         assertEquals(5, CarModel.byBrand(CarBrand.TOYOTA).size)
         assertEquals(6, CarModel.byBrand(CarBrand.HONDA).size)
         assertEquals(4, CarModel.byBrand(CarBrand.MITSUBISHI).size)
         assertEquals(2, CarModel.byBrand(CarBrand.FORD).size)
         assertEquals(6, CarModel.byBrand(CarBrand.MAZDA).size)
-        assertEquals(23, CarModel.entries.size)
+        assertEquals(2, CarModel.byBrand(CarBrand.SPORT).size)
+        assertEquals(25, CarModel.entries.size)
         assertEquals(CarModel.TOYOTA_CAMRY, CarModel.fromId("camry"))
         assertEquals(CarModel.HONDA_JAZZ, CarModel.fromId("jazz"))
+        assertEquals(CarModel.SPORT_LUXURY_GT, CarModel.fromId("sport_gt"))
+        assertEquals(CarModel.SPORT_SUPERCAR, CarModel.fromId("supercar"))
         assertEquals(5, CarPaint.entries.size)
         assertEquals(0xC0C0C0, CarPaint.SILVER.paintRgb)
         assertEquals(0x6E7278, CarPaint.GRAY.paintRgb)

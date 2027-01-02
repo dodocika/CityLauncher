@@ -25,10 +25,6 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
-        <!-- Radarbot free/pro/gold packages for external speed-camera integration -->
-        <package android:name="com.vialsoft.radarbot_free" />
-        <package android:name="com.vialsoft.radarbot" />
-        <package android:name="com.vialsoft.radarbot_gold" />
     </queries>
 
     <!-- to open our home screen after the car starts, over the one that came with the head unit -->

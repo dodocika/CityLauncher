@@ -34,7 +34,8 @@ enum class CarBrand(val id: String, val label: String) {
     HONDA("honda", "Honda"),
     MITSUBISHI("mitsubishi", "Mitsubishi"),
     FORD("ford", "Ford"),
-    MAZDA("mazda", "Mazda");
+    MAZDA("mazda", "Mazda"),
+    SPORT("sport", "Sport");
 }
 
 enum class CarBodyType {
@@ -270,6 +271,24 @@ enum class CarModel(
         bodyType = CarBodyType.SUV,
         rearRes = R.drawable.car_cx8_rear,
         rearMaskRes = R.drawable.car_cx8_rear_mask,
+    ),
+
+    // 6. Sport (รถสปอร์ตหรูสำหรับรุ่นที่ไม่มีในรายการ)
+    SPORT_LUXURY_GT(
+        id = "sport_gt",
+        brand = CarBrand.SPORT,
+        modelName = "Luxury GT",
+        bodyType = CarBodyType.SEDAN,
+        rearRes = R.drawable.car_luxury_gt_rear,
+        rearMaskRes = R.drawable.car_luxury_gt_rear_mask,
+    ),
+    SPORT_SUPERCAR(
+        id = "supercar",
+        brand = CarBrand.SPORT,
+        modelName = "Supercar",
+        bodyType = CarBodyType.SEDAN,
+        rearRes = R.drawable.car_supercar_rear,
+        rearMaskRes = R.drawable.car_supercar_rear_mask,
     );
 
     val fullName: String get() = "${brand.label} $modelName"

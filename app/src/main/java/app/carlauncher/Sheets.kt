@@ -66,10 +66,7 @@ class SettingsActions(
     val setMapCarBase: (CarBaseStyle) -> Unit,
     val setMapTraffic: (Boolean) -> Unit,
     val editTomTomKey: () -> Unit,
-    val setCameraSource: (CameraSource) -> Unit,
-    val setRadarbotAutoStart: (Boolean) -> Unit,
-    val openRadarbot: () -> Unit,
-    val openRadarbotOverlay: () -> Unit,
+    val setCameraAlerts: (Boolean) -> Unit,
     val setCameraAlertDist: (Int) -> Unit,
     val setCameraSoundMode: (CameraSoundMode) -> Unit,
     val testCameraAlert: () -> Unit,
@@ -91,7 +88,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraSource: CameraSource, radarbotAutoStart: Boolean, radarbotInstalled: Boolean, radarbotRunning: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, customCameraCount: Int, osmCameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
+fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeMode: ThemeMode, mapLayout: MapLayout, carScene: CarSceneStyle, nightSky: NightSky, carView: CarView, mapViewMode: MapViewMode, routeStyle: RouteStyle, mapCarIcon: Boolean, mapCarBase: CarBaseStyle, mapTraffic: Boolean, tomtomKey: String, cameraAlerts: Boolean, cameraAlertDist: Int, cameraSoundMode: CameraSoundMode, cameraCount: Int, customCameraCount: Int, osmCameraCount: Int, cameraLoading: Boolean, language: String, hideBar: Boolean, keepRoute: Boolean, autoUpdate: Boolean, updateState: UpdateState, location: Boolean, music: Boolean, isHome: Boolean, opensItself: Boolean, act: SettingsActions) =
     Sheet(stringResource(R.string.settings), act.close) {
         val carThumb = rememberPaintedCar(carModel.rearRes, carModel.rearMaskRes, carPaint)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
@@ -237,15 +234,11 @@ fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeM
                 }
             }
             Line(R.string.camera_alerts) {
-                listOf(
-                    CameraSource.BUILT_IN to R.string.camera_source_builtin,
-                    CameraSource.RADARBOT to R.string.camera_source_radarbot,
-                    CameraSource.OFF to R.string.auto_update_off,
-                ).forEach { (src, name) ->
-                    Choice(stringResource(name), src == cameraSource, accent) { act.setCameraSource(src) }
+                listOf(true to R.string.auto_update_on, false to R.string.auto_update_off).forEach { (on, name) ->
+                    Choice(stringResource(name), on == cameraAlerts, accent) { act.setCameraAlerts(on) }
                 }
             }
-            if (cameraSource == CameraSource.BUILT_IN) {
+            if (cameraAlerts) {
                 Line(R.string.camera_alert_dist) {
                     listOf(
                         500 to R.string.camera_dist_500,
@@ -280,32 +273,6 @@ fun SettingsSheet(accent: Accent, carModel: CarModel, carPaint: CarPaint, themeM
                     }
                 }
                 Txt(stringResource(R.string.camera_import_tip), 24, Dim, Modifier.padding(start = 12.dp))
-            } else if (cameraSource == CameraSource.RADARBOT) {
-                Line(R.string.radarbot_auto_start) {
-                    listOf(true to R.string.auto_update_on, false to R.string.auto_update_off).forEach { (on, name) ->
-                        Choice(stringResource(name), on == radarbotAutoStart, accent) { act.setRadarbotAutoStart(on) }
-                    }
-                }
-                Line(R.string.radarbot_setup) {
-                    Pill(
-                        stringResource(if (radarbotInstalled) R.string.radarbot_open_btn else R.string.radarbot_install_btn),
-                        accent.color,
-                        accent.on,
-                        onClick = act.openRadarbot,
-                    )
-                    if (radarbotInstalled) {
-                        Pill(stringResource(R.string.radarbot_overlay_btn), onClick = act.openRadarbotOverlay)
-                    }
-                    if (!music) {
-                        Pill(stringResource(R.string.radarbot_notif_btn), onClick = act.allowMusic)
-                    }
-                }
-                val rbStatus = when {
-                    !radarbotInstalled -> stringResource(R.string.radarbot_status_missing)
-                    radarbotRunning -> stringResource(R.string.radarbot_status_running)
-                    else -> stringResource(R.string.radarbot_status_ready)
-                }
-                Txt(rbStatus + " · " + stringResource(R.string.radarbot_tip), 24, Dim, Modifier.padding(start = 12.dp))
             }
             Line(R.string.language) {
                 listOf("th" to "ไทย", "en" to "English").forEach { (code, name) -> Choice(name, code == language, accent) { act.setLanguage(code) } }

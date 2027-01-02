@@ -254,28 +254,13 @@ class Prefs(context: Context) {
         sp.edit { putString("tomtom_key", cleaned) }
     }
 
-    /** Speed camera alert source: Built-in (OSM), Radarbot app bridge/overlay, or Off. */
-    var cameraSource by mutableStateOf(
-        sp.getString("camera_source", null)?.let { CameraSource.fromId(it) }
-            ?: if (sp.getBoolean("camera_alerts", true)) CameraSource.BUILT_IN else CameraSource.OFF,
-    )
+    /** Built-in speed camera & red-light camera alerts (offline custom/imported + OSM). */
+    var cameraAlerts by mutableStateOf(sp.getBoolean("camera_alerts", true))
         private set
 
-    fun chooseCameraSource(source: CameraSource) {
-        cameraSource = source
-        sp.edit {
-            putString("camera_source", source.id)
-            putBoolean("camera_alerts", source != CameraSource.OFF)
-        }
-    }
-
-    /** Automatically launch Radarbot once on car start so its background radar & floating widget activate. */
-    var radarbotAutoStart by mutableStateOf(sp.getBoolean("radarbot_auto_start", false))
-        private set
-
-    fun chooseRadarbotAutoStart(on: Boolean) {
-        radarbotAutoStart = on
-        sp.edit { putBoolean("radarbot_auto_start", on) }
+    fun chooseCameraAlerts(on: Boolean) {
+        cameraAlerts = on
+        sp.edit { putBoolean("camera_alerts", on) }
     }
 
     /** Advance warning distance for speed cameras in meters (500 / 800 / 1200). */

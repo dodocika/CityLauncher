@@ -1,6 +1,5 @@
 package app.carlauncher
 
-import android.app.PendingIntent
 import android.content.Context
 import android.location.Location
 import android.media.AudioAttributes
@@ -12,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.service.notification.StatusBarNotification
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.runtime.getValue
@@ -40,16 +38,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-
-enum class CameraSource(val id: String) {
-    BUILT_IN("builtin"),
-    RADARBOT("radarbot"),
-    OFF("off");
-
-    companion object {
-        fun fromId(id: String?): CameraSource = entries.firstOrNull { it.id == id } ?: BUILT_IN
-    }
-}
 
 enum class CameraKind {
     SPEED,
@@ -81,163 +69,11 @@ data class CameraAlert(
     val distanceMeters: Double,
     val overspeed: Boolean,
     val isPreview: Boolean = false,
-    val sourceLabel: String? = null,
-    val customTitle: String? = null,
 )
 
-/** Known Radarbot Android package IDs (Free, Pro, Gold). */
-val RADARBOT_PACKAGES = setOf(
-    "com.vialsoft.radarbot_free",
-    "com.vialsoft.radarbot",
-    "com.vialsoft.radarbot_gold",
-)
-
-/** Returns the installed Radarbot package name, or null if not installed. */
-fun findInstalledRadarbotPackage(context: Context): String? {
-    val pm = context.packageManager
-    for (pkg in RADARBOT_PACKAGES) {
-        if (runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess) return pkg
-    }
-    return null
-}
-
-/** Live speed-camera or hazard warning bridged from Radarbot's background notification. */
-data class RadarbotAlert(
-    val title: String,
-    val detail: String?,
-    val distanceMeters: Double?,
-    val speedLimitKmh: Int?,
-    val kind: CameraKind,
-    val openIntent: PendingIntent?,
-    val updatedAtMs: Long = System.currentTimeMillis(),
-) {
-    fun toCameraAlert(currentKmh: Int?): CameraAlert {
-        val overspeed = speedLimitKmh != null && currentKmh != null && currentKmh > speedLimitKmh + 3
-        val cam = SpeedCamera(
-            id = -700L,
-            lat = 0.0,
-            lon = 0.0,
-            kind = kind,
-            maxSpeedKmh = speedLimitKmh,
-            directionDeg = null,
-            roadName = detail,
-        )
-        return CameraAlert(
-            camera = cam,
-            distanceMeters = distanceMeters ?: 0.0,
-            overspeed = overspeed,
-            isPreview = false,
-            sourceLabel = "Radarbot",
-            customTitle = title,
-        )
-    }
-}
-
-/** Shared reactive state updated by [MediaAccess] whenever Radarbot posts or clears an alert. */
-object RadarbotState {
-    private val main = Handler(Looper.getMainLooper())
-    var running by mutableStateOf(false)
-        private set
-    var alert by mutableStateOf<RadarbotAlert?>(null)
-        private set
-
-    fun update(running: Boolean, alert: RadarbotAlert?) {
-        val apply = {
-            this.running = running
-            this.alert = alert
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) apply() else main.post(apply)
-    }
-}
-
-private val RADARBOT_APP_NAMES = setOf(
-    "radarbot", "radarbot free", "radarbot pro", "radarbot gold",
-)
-
-private val RADARBOT_IDLE_HINTS = listOf(
-    "running in background", "working in background", "background mode", "background service",
-    "searching for gps", "waiting for gps", "gps connected", "tap to open", "touch to open",
-    "service running", "working properly", "driving mode",
-    "ทำงานอยู่เบื้องหลัง", "ทำงานเบื้องหลัง", "โหมดพื้นหลัง", "กำลังค้นหาสัญญาณ", "รอสัญญาณ",
-    "แตะเพื่อเปิด", "กดเพื่อเปิด", "เปิดใช้งานอยู่",
-)
-
-private val RADARBOT_ALERT_KEYWORDS = listOf(
-    "กล้อง", "เรดาร์", "จับความเร็ว", "ฝ่าไฟแดง", "ไฟแดง", "ด่าน", "ตรวจจับ", "อุโมงค์", "จุดอันตราย", "ลดความเร็ว",
-    "speed camera", "fixed camera", "mobile camera", "red light", "traffic light", "average speed",
-    "radar", "camera", "police", "checkpoint", "tunnel", "danger", "hazard", "speed trap", "section",
-)
-
-private val RADARBOT_PROMO_HINTS = listOf(
-    "go premium", "upgrade to premium", "get premium", "radarbot pro", "radarbot gold",
-    "subscribe", "subscription", "unlock all", "free trial",
-    "อัปเกรด", "สมัครพรีเมียม", "พรีเมียม", "ทดลองใช้ฟรี",
-)
-
-private val RADARBOT_REDLIGHT_KEYWORDS = listOf(
+private val REDLIGHT_KEYWORDS = listOf(
     "ฝ่าไฟแดง", "ไฟแดง", "red light", "red-light", "traffic light", "traffic signal",
 )
-
-/** Extracts a speed limit (20..160 km/h) from Radarbot notification text when explicitly tagged. */
-fun parseRadarbotSpeedLimit(text: String): Int? {
-    val patterns = listOf(
-        Regex("""(\d{2,3})\s*(?:กม\.?/ชม\.?|(?:km/h|kmh|kph|mph)\b)""", RegexOption.IGNORE_CASE),
-        Regex("""(?:จำกัดความเร็ว|จำกัด|ความเร็ว|limit|max)\s*[:.]?\s*(\d{2,3})\b""", RegexOption.IGNORE_CASE),
-    )
-    for (p in patterns) {
-        val v = p.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        if (v != null && v in 20..160) return v
-    }
-    return null
-}
-
-/**
- * Parses text lines from a Radarbot notification into a live [RadarbotAlert], returning null
- * for idle background-service notifications, "Go Premium!" upsells, or unrelated status messages.
- */
-fun parseRadarbotNotification(lines: List<String>, openIntent: PendingIntent? = null): RadarbotAlert? {
-    val cleaned = lines
-        .flatMap { it.split('\n') }
-        .map { it.trim().replace(Regex("\\s+"), " ") }
-        .filter { it.isNotEmpty() && it.lowercase(Locale.US) !in RADARBOT_APP_NAMES }
-        .distinct()
-    if (cleaned.isEmpty()) return null
-
-    val joined = cleaned.joinToString(" ")
-    val lower = joined.lowercase(Locale.US)
-    if (RADARBOT_PROMO_HINTS.any { it in lower }) return null
-
-    val hasAlertKeyword = RADARBOT_ALERT_KEYWORDS.any { it in lower }
-    val distMeters = extractTurnDistanceMeters(*cleaned.toTypedArray())
-    val limitKmh = parseRadarbotSpeedLimit(joined)
-
-    // Ignore idle background-service status unless a real camera alert/distance/limit is present
-    if (!hasAlertKeyword && distMeters == null && limitKmh == null) return null
-    if (!hasAlertKeyword && RADARBOT_IDLE_HINTS.any { it in lower }) return null
-    if (cleaned.all { line -> RADARBOT_IDLE_HINTS.any { it in line.lowercase(Locale.US) } }) return null
-
-    val kind = if (RADARBOT_REDLIGHT_KEYWORDS.any { it in lower }) CameraKind.RED_LIGHT else CameraKind.SPEED
-    val title = cleaned.first()
-    val detail = cleaned.drop(1)
-        .filterNot { line -> RADARBOT_IDLE_HINTS.any { it in line.lowercase(Locale.US) } }
-        .joinToString(" · ")
-        .ifBlank { null }
-
-    return RadarbotAlert(
-        title = title,
-        detail = detail,
-        distanceMeters = distMeters,
-        speedLimitKmh = limitKmh,
-        kind = kind,
-        openIntent = openIntent,
-    )
-}
-
-/** Reads a live Radarbot StatusBarNotification into a [RadarbotAlert] (null if idle/promo status). */
-fun extractRadarbotNotification(context: Context, sbn: StatusBarNotification): RadarbotAlert? {
-    val (texts, _) = extractNotificationTextsAndBitmap(context, sbn)
-    return parseRadarbotNotification(texts, sbn.notification.contentIntent)
-}
 
 /**
  * Parses speed-camera files commonly shared in Thailand:
@@ -283,7 +119,7 @@ private fun parseGpxCameras(xml: String): List<SpeedCamera> {
         val desc = tagText(body, "desc") ?: tagText(body, "cmt")
         val joined = listOfNotNull(name, desc).joinToString(" ")
         val lower = joined.lowercase(Locale.US)
-        val kind = if (RADARBOT_REDLIGHT_KEYWORDS.any { it in lower }) CameraKind.RED_LIGHT else CameraKind.SPEED
+        val kind = if (REDLIGHT_KEYWORDS.any { it in lower }) CameraKind.RED_LIGHT else CameraKind.SPEED
         val speed = parseCameraSpeedFromText(joined) ?: tagText(body, "maxspeed")?.let(::parseOsmMaxSpeedKmh)
         val label = name?.take(48) ?: desc?.take(48)
         out += SpeedCamera(
@@ -381,7 +217,7 @@ private fun parseCsvOrIgoCameras(text: String): List<SpeedCamera> {
         val igoTypeInt = rawType.toIntOrNull()
         val kind = when {
             igoTypeInt == 2 || igoTypeInt == 3 -> CameraKind.RED_LIGHT
-            RADARBOT_REDLIGHT_KEYWORDS.any { it in lowerAll } -> CameraKind.RED_LIGHT
+            REDLIGHT_KEYWORDS.any { it in lowerAll } -> CameraKind.RED_LIGHT
             else -> CameraKind.SPEED
         }
         val speed = parseOsmMaxSpeedKmh(rawSpeed)
@@ -424,11 +260,18 @@ private fun splitCsvRow(line: String): List<String> {
     return out
 }
 
-/** Extracts speed limit from Garmin `@90`, `90 km/h`, `90 กม./ชม.`, or `Speed 80` labels. */
+/** Extracts speed limit from Garmin `@90`, `90 km/h`, `90 กม./ชม.`, or `Limit 80` labels. */
 private fun parseCameraSpeedFromText(text: String): Int? {
     if (text.isBlank()) return null
-    Regex("""@\s*(\d{2,3})\b""").find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 20..160 }?.let { return it }
-    parseRadarbotSpeedLimit(text)?.let { return it }
+    val patterns = listOf(
+        Regex("""@\s*(\d{2,3})\b"""),
+        Regex("""(\d{2,3})\s*(?:กม\.?/ชม\.?|(?:km/h|kmh|kph|mph)\b)""", RegexOption.IGNORE_CASE),
+        Regex("""(?:จำกัดความเร็ว|จำกัด|ความเร็ว|limit|max)\s*[:.]?\s*(\d{2,3})\b""", RegexOption.IGNORE_CASE),
+    )
+    for (p in patterns) {
+        val v = p.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (v != null && v in 20..160) return v
+    }
     return null
 }
 
