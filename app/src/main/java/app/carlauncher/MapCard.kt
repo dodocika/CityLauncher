@@ -246,13 +246,58 @@ private fun syncSpeedCameraLayer(style: Style, cameras: List<SpeedCamera>, show:
     }
 }
 
-/** Builds the TomTom Raster Traffic Flow v4 tile URL (transparent PNG overlay) for light/dark themes. */
+enum class TomTomTrafficStatus { UNKNOWN, OK, QUOTA_EXCEEDED, INVALID_KEY }
+
+/** Converts WGS84 lat/lon to Web Mercator slippy-map tile coordinates at [zoom]. */
+fun tomtomTileXY(lat: Double, lon: Double, zoom: Int): Pair<Int, Int> {
+    val n = 1 shl zoom.coerceIn(0, 22)
+    val clampedLat = lat.coerceIn(-85.0511, 85.0511)
+    val x = (((lon + 180.0) / 360.0) * n).toInt().coerceIn(0, n - 1)
+    val latRad = Math.toRadians(clampedLat)
+    val y = ((1.0 - kotlin.math.ln(kotlin.math.tan(latRad) + 1.0 / kotlin.math.cos(latRad)) / Math.PI) / 2.0 * n)
+        .toInt().coerceIn(0, n - 1)
+    return x to y
+}
+
+/**
+ * Builds the TomTom Raster Traffic Flow v4 tile URL (transparent 512px PNG overlay).
+ * Using 512px tiles with maxZoom=15 keeps crisp dual-carriageway resolution while cutting
+ * tile requests by ~16x in deep 77.5-degree 3D horizon view so long highway trips stay well
+ * inside TomTom's free quota.
+ */
 fun buildTomTomTrafficTileUrl(apiKey: String, light: Boolean): String? {
     val clean = apiKey.trim().filter { it.isLetterOrDigit() || it in "-_." }
     if (clean.length < 8) return null
     val style = if (light) "relative0" else "relative0-dark"
-    return "https://api.tomtom.com/traffic/map/4/tile/flow/$style/{z}/{x}/{y}.png?tileSize=256&key=$clean"
+    return "https://api.tomtom.com/traffic/map/4/tile/flow/$style/{z}/{x}/{y}.png?tileSize=512&key=$clean"
 }
+
+/** Lightweight single-tile health check so we detect TomTom 429 quota exhaustion or 403 invalid key cleanly. */
+suspend fun probeTomTomTrafficStatus(apiKey: String, lat: Double, lon: Double): TomTomTrafficStatus =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val clean = apiKey.trim().filter { it.isLetterOrDigit() || it in "-_." }
+        if (clean.length < 8) return@withContext TomTomTrafficStatus.UNKNOWN
+        val (x, y) = tomtomTileXY(lat, lon, 12)
+        val url = "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/12/$x/$y.png?tileSize=256&key=$clean"
+        runCatching {
+            val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6_000
+                readTimeout = 6_000
+                useCaches = false
+            }
+            try {
+                when (conn.responseCode) {
+                    in 200..299 -> TomTomTrafficStatus.OK
+                    429 -> TomTomTrafficStatus.QUOTA_EXCEEDED
+                    401, 403 -> TomTomTrafficStatus.INVALID_KEY
+                    else -> TomTomTrafficStatus.UNKNOWN
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrDefault(TomTomTrafficStatus.UNKNOWN)
+    }
 
 private fun syncTomTomTrafficLayer(style: Style, tileUrl: String?, light: Boolean) {
     runCatching {
@@ -262,12 +307,12 @@ private fun syncTomTomTrafficLayer(style: Style, tileUrl: String?, light: Boolea
 
         val tileSet = TileSet("2.2.0", tileUrl).apply {
             minZoom = 6f
-            maxZoom = 22f
+            maxZoom = 15f
         }
-        style.addSource(RasterSource(TOMTOM_TRAFFIC_SOURCE_ID, tileSet, 256))
+        style.addSource(RasterSource(TOMTOM_TRAFFIC_SOURCE_ID, tileSet, 512))
         val layer = RasterLayer(TOMTOM_TRAFFIC_LAYER_ID, TOMTOM_TRAFFIC_SOURCE_ID).withProperties(
-            PropertyFactory.rasterOpacity(if (light) 0.90f else 0.86f),
-            PropertyFactory.rasterFadeDuration(150f),
+            PropertyFactory.rasterOpacity(if (light) 0.96f else 0.92f),
+            PropertyFactory.rasterFadeDuration(120f),
         )
         val anchor = listOf(ROUTE_OUTER_SHADOW_ID, ROUTE_CASING_ID, "building_3d", "highway_name_other").firstOrNull { style.getLayer(it) != null }
         if (anchor != null) style.addLayerBelow(layer, anchor) else style.addLayer(layer)
@@ -579,6 +624,7 @@ fun LiveMap(
     carBase: CarBaseStyle = CarBaseStyle.COMPASS,
     showTraffic: Boolean = true,
     tomtomKey: String = "",
+    tomtomTrafficOk: Boolean = true,
     trafficLevel: TrafficLevel = TrafficLevel.FREE,
     zoom: Double = 16.6,
     tomtomRoutePoints: List<GeoPt>? = null,
@@ -640,13 +686,15 @@ fun LiveMap(
             }
         }
     }
-    val tomtomConfigured = remember(tomtomKey) { buildTomTomTrafficTileUrl(tomtomKey, true) != null }
-    val desiredTrafficUrl = remember(showTraffic, tomtomKey, light) {
-        if (showTraffic) buildTomTomTrafficTileUrl(tomtomKey, light) else null
+    val tomtomConfigured = remember(tomtomKey, tomtomTrafficOk) {
+        tomtomTrafficOk && buildTomTomTrafficTileUrl(tomtomKey, true) != null
+    }
+    val desiredTrafficUrl = remember(showTraffic, tomtomKey, light, tomtomTrafficOk) {
+        if (showTraffic && tomtomTrafficOk) buildTomTomTrafficTileUrl(tomtomKey, light) else null
     }
     LaunchedEffect(style, desiredTrafficUrl, light) {
         val s = style ?: return@LaunchedEffect
-        if (s.isFullyLoaded && desiredTrafficUrl != appliedTrafficUrl) {
+        if (s.isFullyLoaded && (desiredTrafficUrl != appliedTrafficUrl || (desiredTrafficUrl != null && s.getLayer(TOMTOM_TRAFFIC_LAYER_ID) == null))) {
             syncTomTomTrafficLayer(s, desiredTrafficUrl, light)
             appliedTrafficUrl = desiredTrafficUrl
         }

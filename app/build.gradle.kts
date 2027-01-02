@@ -14,8 +14,8 @@ android {
         minSdk = 23 // Android 6.0+: covers Chinese head units running real Android 6/7/8/9+ (even when Settings fakes a newer version)
         targetSdk = 33
         // raise both for every APK that goes to the car: Settings shows the number
-        versionCode = 51
-        versionName = "0.7.43-city"
+        versionCode = 52
+        versionName = "0.7.44-city"
         // x86_64 is only for the emulator, kept in so the tested APK is the shipped one
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }

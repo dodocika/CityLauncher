@@ -302,15 +302,18 @@ class LogicTest {
         assertEquals(TrafficLevel.MODERATE, estimateTrafficLevel(24, "14 นาที · 5.4 กม. · จะมาถึง 16:27 น."))
         assertEquals(TrafficLevel.FREE, estimateTrafficLevel(68, "10 นาที · 11.2 กม. · จะมาถึง 16:23 น."))
 
-        // TomTom live traffic tile URL validation
+        // TomTom live traffic tile URL validation (512px tiles reduce quota burn ~16x in 3D horizon view)
         assertEquals(
-            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?tileSize=256&key=MyTestKey1234",
+            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?tileSize=512&key=MyTestKey1234",
             buildTomTomTrafficTileUrl(" MyTestKey1234 ", light = true),
         )
         assertEquals(
-            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/{z}/{x}/{y}.png?tileSize=256&key=MyTestKey1234",
+            "https://api.tomtom.com/traffic/map/4/tile/flow/relative0-dark/{z}/{x}/{y}.png?tileSize=512&key=MyTestKey1234",
             buildTomTomTrafficTileUrl("MyTestKey1234", light = false),
         )
         assertNull(buildTomTomTrafficTileUrl("", light = true))
+        val (tx, ty) = tomtomTileXY(13.7563, 100.5018, 12)
+        assertEquals(3191, tx)
+        assertEquals(1889, ty)
     }
 }

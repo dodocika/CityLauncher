@@ -170,6 +170,8 @@
     <string name="traffic_heavy">Heavy traffic</string>
     <string name="traffic_moderate">Slow traffic</string>
     <string name="traffic_live">Live traffic</string>
+    <string name="traffic_tomtom_quota">TomTom quota full</string>
+    <string name="traffic_tomtom_invalid">Invalid TomTom key</string>
     <string name="map_car_base">Map car base</string>
     <string name="car_base_none">None</string>
     <string name="car_base_highlight">Highlight</string>
